@@ -146,11 +146,11 @@ export default function InventoryDashboard() {
   const getStatusBadge = (status) => {
     switch (status) {
       case 'In Stock':
-        return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">In Stock</Badge>;
+        return <Badge className="bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30">In Stock</Badge>;
       case 'Low Stock':
-        return <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">Low Stock</Badge>;
+        return <Badge className="bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400 hover:bg-yellow-100 dark:hover:bg-yellow-900/30">Low Stock</Badge>;
       case 'Out of Stock':
-        return <Badge className="bg-red-100 text-red-800 hover:bg-red-100">Out of Stock</Badge>;
+        return <Badge className="bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/30">Out of Stock</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
@@ -196,12 +196,12 @@ export default function InventoryDashboard() {
           <CardContent>
             <div className="space-y-2">
               {lowStockItems.slice(0, 3).map((item) => (
-                <div key={item.id} className="flex justify-between items-center p-2 bg-yellow-50 rounded">
+                <div key={item.id} className="flex justify-between items-center p-2 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded">
                   <div>
-                    <p className="font-medium text-sm">{item.name}</p>
-                    <p className="text-xs text-muted-foreground">{item.currentStock} units left</p>
+                    <p className="font-medium text-sm text-yellow-900 dark:text-yellow-100">{item.name}</p>
+                    <p className="text-xs text-yellow-700 dark:text-yellow-300">{item.currentStock} units left</p>
                   </div>
-                  <Button size="sm" variant="outline">
+                  <Button size="sm" variant="outline" className="border-yellow-300 dark:border-yellow-600 text-yellow-800 dark:text-yellow-300 hover:bg-yellow-100 dark:hover:bg-yellow-800/20">
                     Restock
                   </Button>
                 </div>
@@ -220,12 +220,12 @@ export default function InventoryDashboard() {
           <CardContent>
             <div className="space-y-2">
               {outOfStockItems.map((item) => (
-                <div key={item.id} className="flex justify-between items-center p-2 bg-red-50 rounded">
+                <div key={item.id} className="flex justify-between items-center p-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded">
                   <div>
-                    <p className="font-medium text-sm">{item.name}</p>
-                    <p className="text-xs text-muted-foreground">SKU: {item.sku}</p>
+                    <p className="font-medium text-sm text-red-900 dark:text-red-100">{item.name}</p>
+                    <p className="text-xs text-red-700 dark:text-red-300">SKU: {item.sku}</p>
                   </div>
-                  <Button size="sm" variant="outline">
+                  <Button size="sm" variant="outline" className="border-red-300 dark:border-red-600 text-red-800 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-800/20">
                     Order
                   </Button>
                 </div>
@@ -263,7 +263,7 @@ export default function InventoryDashboard() {
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="px-3 py-2 border rounded-md"
+              className="px-3 py-2 border border-border rounded-md bg-background text-foreground"
             >
               {categories.map(category => (
                 <option key={category} value={category}>{category}</option>

@@ -112,7 +112,7 @@ export default function AnalyticsDashboard() {
           <select
             value={selectedPeriod}
             onChange={(e) => setSelectedPeriod(e.target.value)}
-            className="px-3 py-2 border rounded-md"
+            className="px-3 py-2 border border-border rounded-md bg-background text-foreground"
           >
             {periods.map(period => (
               <option key={period} value={period}>{period}</option>
@@ -150,12 +150,20 @@ export default function AnalyticsDashboard() {
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={revenueData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="month" />
-                <YAxis />
-                <Tooltip formatter={(value) => [`$${value.toLocaleString()}`, '']} />
-                <Bar dataKey="revenue" fill="#8884d8" name="Revenue" />
-                <Bar dataKey="target" fill="#82ca9d" name="Target" />
+                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                <XAxis dataKey="month" className="text-muted-foreground" />
+                <YAxis className="text-muted-foreground" />
+                <Tooltip 
+                  formatter={(value) => [`$${value.toLocaleString()}`, '']}
+                  contentStyle={{
+                    backgroundColor: 'hsl(var(--card))',
+                    border: '1px solid hsl(var(--border))',
+                    borderRadius: '6px',
+                    color: 'hsl(var(--card-foreground))'
+                  }}
+                />
+                <Bar dataKey="revenue" fill="hsl(var(--primary))" name="Revenue" />
+                <Bar dataKey="target" fill="hsl(var(--muted))" name="Target" />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>
@@ -169,12 +177,19 @@ export default function AnalyticsDashboard() {
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
               <AreaChart data={customerData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="week" />
-                <YAxis />
-                <Tooltip />
-                <Area type="monotone" dataKey="new" stackId="1" stroke="#8884d8" fill="#8884d8" name="New Customers" />
-                <Area type="monotone" dataKey="returning" stackId="2" stroke="#82ca9d" fill="#82ca9d" name="Returning Customers" />
+                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                <XAxis dataKey="week" className="text-muted-foreground" />
+                <YAxis className="text-muted-foreground" />
+                <Tooltip 
+                  contentStyle={{
+                    backgroundColor: 'hsl(var(--card))',
+                    border: '1px solid hsl(var(--border))',
+                    borderRadius: '6px',
+                    color: 'hsl(var(--card-foreground))'
+                  }}
+                />
+                <Area type="monotone" dataKey="new" stackId="1" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.6} name="New Customers" />
+                <Area type="monotone" dataKey="returning" stackId="2" stroke="hsl(var(--secondary))" fill="hsl(var(--secondary))" fillOpacity={0.6} name="Returning Customers" />
               </AreaChart>
             </ResponsiveContainer>
           </CardContent>
@@ -196,15 +211,23 @@ export default function AnalyticsDashboard() {
                   cx="50%"
                   cy="50%"
                   outerRadius={80}
-                  fill="#8884d8"
+                  fill="hsl(var(--primary))"
                   dataKey="value"
                   label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  labelStyle={{ fill: 'hsl(var(--foreground))' }}
                 >
                   {channelData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip />
+                <Tooltip 
+                  contentStyle={{
+                    backgroundColor: 'hsl(var(--card))',
+                    border: '1px solid hsl(var(--border))',
+                    borderRadius: '6px',
+                    color: 'hsl(var(--card-foreground))'
+                  }}
+                />
               </PieChart>
             </ResponsiveContainer>
           </CardContent>
@@ -218,12 +241,20 @@ export default function AnalyticsDashboard() {
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
               <LineChart data={forecastData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="month" />
-                <YAxis />
-                <Tooltip formatter={(value) => [`$${value?.toLocaleString()}`, '']} />
-                <Line type="monotone" dataKey="actual" stroke="#8884d8" strokeWidth={2} name="Actual" />
-                <Line type="monotone" dataKey="forecast" stroke="#82ca9d" strokeDasharray="5 5" strokeWidth={2} name="Forecast" />
+                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                <XAxis dataKey="month" className="text-muted-foreground" />
+                <YAxis className="text-muted-foreground" />
+                <Tooltip 
+                  formatter={(value) => [`$${value?.toLocaleString()}`, '']}
+                  contentStyle={{
+                    backgroundColor: 'hsl(var(--card))',
+                    border: '1px solid hsl(var(--border))',
+                    borderRadius: '6px',
+                    color: 'hsl(var(--card-foreground))'
+                  }}
+                />
+                <Line type="monotone" dataKey="actual" stroke="hsl(var(--primary))" strokeWidth={2} name="Actual" />
+                <Line type="monotone" dataKey="forecast" stroke="hsl(var(--muted-foreground))" strokeDasharray="5 5" strokeWidth={2} name="Forecast" />
               </LineChart>
             </ResponsiveContainer>
           </CardContent>
@@ -239,7 +270,7 @@ export default function AnalyticsDashboard() {
         <CardContent>
           <div className="space-y-4">
             {productPerformance.map((product, index) => (
-              <div key={index} className="flex items-center justify-between p-4 border rounded-lg">
+              <div key={index} className="flex items-center justify-between p-4 border border-border rounded-lg bg-card">
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
                     <h3 className="font-semibold">{product.name}</h3>
@@ -272,23 +303,23 @@ export default function AnalyticsDashboard() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <div className="p-4 bg-green-50 border-l-4 border-green-400 rounded">
-              <h4 className="font-semibold text-green-800">Revenue Opportunity</h4>
-              <p className="text-sm text-green-700">
+            <div className="p-4 bg-green-50 dark:bg-green-900/20 border-l-4 border-green-400 rounded">
+              <h4 className="font-semibold text-green-800 dark:text-green-400">Revenue Opportunity</h4>
+              <p className="text-sm text-green-700 dark:text-green-300">
                 Customer acquisition cost has decreased by 15% while lifetime value increased by 23%. 
                 Consider increasing marketing spend by 20% to capitalize on this efficiency.
               </p>
             </div>
-            <div className="p-4 bg-blue-50 border-l-4 border-blue-400 rounded">
-              <h4 className="font-semibold text-blue-800">Product Optimization</h4>
-              <p className="text-sm text-blue-700">
+            <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border-l-4 border-blue-400 rounded">
+              <h4 className="font-semibold text-blue-800 dark:text-blue-400">Product Optimization</h4>
+              <p className="text-sm text-blue-700 dark:text-blue-300">
                 MacBook Pro shows 22% margin with high demand. Consider bundling with accessories 
                 to increase average order value by an estimated $45 per transaction.
               </p>
             </div>
-            <div className="p-4 bg-yellow-50 border-l-4 border-yellow-400 rounded">
-              <h4 className="font-semibold text-yellow-800">Seasonal Trend Alert</h4>
-              <p className="text-sm text-yellow-700">
+            <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border-l-4 border-yellow-400 rounded">
+              <h4 className="font-semibold text-yellow-800 dark:text-yellow-400">Seasonal Trend Alert</h4>
+              <p className="text-sm text-yellow-700 dark:text-yellow-300">
                 Historical data suggests 35% revenue spike in Q4. Prepare inventory levels 
                 and consider pre-season promotional campaigns starting in September.
               </p>
