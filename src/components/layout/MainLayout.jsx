@@ -91,14 +91,14 @@ export function MainLayout({ children }) {
   }, [sidebarOpen]);
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background text-foreground">
       {/* Mobile sidebar overlay */}
       {sidebarOpen && (
         <div
           role="button"
           aria-label="Close sidebar"
           tabIndex={0}
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
           onClick={() => setSidebarOpen(false)}
           onKeyDown={(e) => e.key === 'Escape' && setSidebarOpen(false)}
         />
@@ -106,13 +106,13 @@ export function MainLayout({ children }) {
 
       {/* Sidebar */}
       <div className={cn(
-        'fixed inset-y-0 left-0 z-50 w-64 bg-card border-r transform transition-transform lg:translate-x-0',
+        'fixed inset-y-0 left-0 z-50 w-64 bg-white !bg-opacity-100 lg:bg-card text-gray-900 lg:text-card-foreground border-r border-gray-200 lg:border-border shadow-xl transform transition-transform duration-300 ease-in-out lg:translate-x-0',
         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
       )}>
         <div className="flex flex-col h-full">
           {/* Logo */}
-          <div className="flex items-center justify-between h-16 px-6 border-b">
-            <h1 className="text-xl font-bold">ZettaSynk</h1>
+          <div className="flex items-center justify-between h-16 px-6 border-b border-gray-200 lg:border-border bg-white lg:bg-transparent">
+            <h1 className="text-xl font-bold text-gray-900 lg:text-card-foreground">ZettaSynk</h1>
             <Button
               variant="ghost"
               size="icon"
@@ -124,10 +124,10 @@ export function MainLayout({ children }) {
           </div>
 
           {/* Navigation */}
-          <nav className="flex-1 px-4 py-6 space-y-6 overflow-y-auto">
+          <nav className="flex-1 px-4 py-6 space-y-6 overflow-y-auto bg-white lg:bg-transparent">
             {/* Main Navigation */}
             <div>
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+              <h3 className="text-xs font-semibold text-gray-600 lg:text-muted-foreground uppercase tracking-wide mb-3">
                 Main
               </h3>
               <div className="space-y-1">
@@ -146,7 +146,7 @@ export function MainLayout({ children }) {
                         'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
                         isActive
                           ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                          : 'text-gray-700 lg:text-muted-foreground hover:bg-gray-100 lg:hover:bg-accent hover:text-gray-900 lg:hover:text-accent-foreground'
                       )}
                     >
                       <Icon className="mr-3 h-5 w-5" />
@@ -159,7 +159,7 @@ export function MainLayout({ children }) {
 
             {/* Modules */}
             <div>
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+              <h3 className="text-xs font-semibold text-gray-600 lg:text-muted-foreground uppercase tracking-wide mb-3">
                 Modules
               </h3>
               <div className="space-y-1">
@@ -178,7 +178,7 @@ export function MainLayout({ children }) {
                         'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
                         isActive
                           ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                          : 'text-gray-700 lg:text-muted-foreground hover:bg-gray-100 lg:hover:bg-accent hover:text-gray-900 lg:hover:text-accent-foreground'
                       )}
                     >
                       <Icon className="mr-3 h-5 w-5" />
@@ -191,7 +191,7 @@ export function MainLayout({ children }) {
 
             {/* Monitoring & Automation */}
             <div>
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+              <h3 className="text-xs font-semibold text-gray-600 lg:text-muted-foreground uppercase tracking-wide mb-3">
                 Monitoring
               </h3>
               <div className="space-y-1">
@@ -210,7 +210,7 @@ export function MainLayout({ children }) {
                         'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
                         isActive
                           ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                          : 'text-gray-700 lg:text-muted-foreground hover:bg-gray-100 lg:hover:bg-accent hover:text-gray-900 lg:hover:text-accent-foreground'
                       )}
                     >
                       <Icon className="mr-3 h-5 w-5" />
@@ -223,7 +223,7 @@ export function MainLayout({ children }) {
 
             {/* Admin */}
             <div>
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+              <h3 className="text-xs font-semibold text-gray-600 lg:text-muted-foreground uppercase tracking-wide mb-3">
                 Admin
               </h3>
               <div className="space-y-1">
@@ -242,7 +242,7 @@ export function MainLayout({ children }) {
                         'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
                         isActive
                           ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                          : 'text-gray-700 lg:text-muted-foreground hover:bg-gray-100 lg:hover:bg-accent hover:text-gray-900 lg:hover:text-accent-foreground'
                       )}
                     >
                       <Icon className="mr-3 h-5 w-5" />
@@ -255,15 +255,15 @@ export function MainLayout({ children }) {
           </nav>
 
           {/* User section */}
-          <div className="p-4 border-t">
+          <div className="p-4 border-t border-gray-200 lg:border-border bg-white lg:bg-transparent">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-3">
                 <div className="h-8 w-8 bg-primary rounded-full flex items-center justify-center">
                   <User className="h-4 w-4 text-primary-foreground" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">John Doe</p>
-                  <p className="text-xs text-muted-foreground">Admin</p>
+                  <p className="text-sm font-medium text-gray-900 lg:text-card-foreground truncate">John Doe</p>
+                  <p className="text-xs text-gray-600 lg:text-muted-foreground">Admin</p>
                 </div>
               </div>
               <div className="flex items-center space-x-1">
@@ -296,7 +296,7 @@ export function MainLayout({ children }) {
       {/* Main content */}
   <div className={cn('lg:ml-64', sidebarOpen ? 'pointer-events-none' : '')}>
         {/* Header */}
-        <header className="bg-card border-b">
+        <header className="bg-card text-card-foreground border-b border-border">
           <div className="flex items-center justify-between h-16 px-6">
             <Button
               variant="ghost"
@@ -308,7 +308,7 @@ export function MainLayout({ children }) {
             </Button>
             
             <div className="flex-1">
-              <h1 className="text-base sm:text-lg lg:text-xl font-semibold truncate">
+              <h1 className="text-base sm:text-lg lg:text-xl font-semibold text-card-foreground truncate">
                 {[...navigation, ...adminNavigation].find(item => item.href === pathname)?.name || 'Dashboard'}
               </h1>
             </div>
@@ -320,7 +320,7 @@ export function MainLayout({ children }) {
         </header>
 
         {/* Page content */}
-        <main className="p-6">
+        <main className="p-6 bg-background text-foreground min-h-screen">
           {children}
         </main>
       </div>
