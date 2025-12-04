@@ -342,3 +342,86 @@ async def search_model(
     except Exception as e:
         logger.error(f"Error searching model {model}: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/modules/{module_name}/records")
+async def get_module_records(
+    module_name: str,
+    offset: int = Query(0, ge=0, description="Number of records to skip"),
+    limit: int = Query(20, ge=1, le=100, description="Maximum records to return")
+):
+    """Get detailed records for a specific module"""
+    odoo_service = get_odoo_service()
+    
+    if not odoo_service.client:
+        raise HTTPException(status_code=503, detail="Odoo service not configured")
+    
+    # Module name to model mapping
+    module_model_mapping = {
+        "blog": "blog.post",
+        "sales": "sale.order",
+        "accounting": "account.move",
+        "project": "project.project",
+        "appointments": "calendar.event",
+        "inventory": "stock.quant",
+        "email-marketing": "mailing.mailing",
+        "employees": "hr.employee",
+        "time-off": "hr.leave",
+        "recruitment": "hr.applicant",
+    }
+    
+    model = module_model_mapping.get(module_name.lower())
+    
+    if not model:
+        raise HTTPException(status_code=404, detail=f"Module '{module_name}' not found")
+    
+    try:
+        # Get field definitions first to know what fields are available
+        fields_info = odoo_service.client.get_model_fields(model)
+        
+        # Get list of non-relation, non-binary fields for initial display
+        # We'll get basic fields that are typically readable
+        display_fields = []
+        for field_name, field_info in fields_info.items():
+            field_type = field_info.get('type', '')
+            # Skip binary, one2many, many2many, and some computed fields
+            if field_type not in ['binary', 'one2many', 'many2many'] and not field_name.startswith('_'):
+                display_fields.append(field_name)
+                if len(display_fields) >= 15:  # Limit to prevent too much data
+                    break
+        
+        # Always include id and display_name if available
+        if 'id' not in display_fields:
+            display_fields.insert(0, 'id')
+        if 'display_name' in fields_info and 'display_name' not in display_fields:
+            display_fields.insert(1, 'display_name')
+        
+        # Get total count
+        total_count = odoo_service.client.execute_method(
+            model,
+            "search_count",
+            []
+        )
+        
+        # Get records using search_read with display fields
+        records = odoo_service.client.search_read(
+            model,
+            domain=[],
+            fields=display_fields,
+            limit=limit,
+            offset=offset
+        )
+        
+        return {
+            "success": True,
+            "module": module_name,
+            "model": model,
+            "total_count": total_count,
+            "offset": offset,
+            "limit": limit,
+            "records": records,
+            "fields": fields_info
+        }
+    except Exception as e:
+        logger.error(f"Error fetching records for module {module_name}: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))

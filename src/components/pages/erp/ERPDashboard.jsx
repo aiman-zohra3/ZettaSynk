@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -608,6 +609,14 @@ export function ERPDashboard() {
     setSelectedCategory(category);
     setDisplayComingSoonCount(8); // Reset display count when changing category
   };
+
+  const router = useRouter();
+
+  const handleViewDetails = (moduleName) => {
+    // Convert module name to URL-friendly format
+    const moduleSlug = moduleName.toLowerCase().replace(/ /g, '-');
+    router.push(`/erp/${moduleSlug}`);
+  };
   
   return (
     <div className="space-y-6">
@@ -752,7 +761,11 @@ export function ERPDashboard() {
                       <p className="text-2xl font-bold">{module.records}</p>
                       <p className="text-xs text-muted-foreground">Records</p>
                     </div>
-                    <Button variant="outline" size="sm">
+                    <Button 
+                      variant="outline" 
+                      size="sm"
+                      onClick={() => handleViewDetails(module.name)}
+                    >
                       View Details
                     </Button>
                   </div>

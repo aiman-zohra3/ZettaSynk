@@ -95,9 +95,12 @@ class OdooClient:
 
     def _execute(self, model, method, *args, **kwargs):
         """Execute a method on an Odoo model"""
-        return self._models.execute_kw(
-            self.db, self.uid, self.password, model, method, args, kwargs
+        print(f"[DEBUG] _execute: model={model}, method={method}, args={args}, kwargs={kwargs}", file=os.sys.stderr)
+        result = self._models.execute_kw(
+            self.db, self.uid, self.password, model, method, list(args), kwargs
         )
+        print(f"[DEBUG] _execute result type: {type(result)}, len: {len(result) if isinstance(result, list) else 'N/A'}", file=os.sys.stderr)
+        return result
 
     def execute_method(self, model, method, *args, **kwargs):
         """
@@ -222,10 +225,21 @@ class OdooClient:
             if order is not None:
                 kwargs["order"] = order
 
-            result = self._execute(model_name, "search_read", domain, kwargs)
+            print(f"[DEBUG] search_read: model={model_name}, domain={domain}, kwargs={kwargs}", file=os.sys.stderr)
+            # execute_kw expects args as a list, first arg should be the domain
+            # So we need to pass domain directly (not wrapped) and _execute will wrap it properly
+            result = self._models.execute_kw(
+                self.db, self.uid, self.password,
+                model_name, "search_read",
+                [domain],  # args list with domain as first element
+                kwargs  # kwargs dict
+            )
+            print(f"[DEBUG] search_read result: {len(result) if result else 0} records", file=os.sys.stderr)
             return result
         except Exception as e:
-            print(f"Error in search_read: {str(e)}", file=os.sys.stderr)
+            print(f"[ERROR] Error in search_read: {str(e)}", file=os.sys.stderr)
+            import traceback
+            traceback.print_exc(file=os.sys.stderr)
             return []
 
     def read_records(self, model_name, ids, fields=None):
