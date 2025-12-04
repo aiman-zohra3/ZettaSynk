@@ -1,11 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Send, MessageSquare, Brain, TrendingUp, BarChart3, Users } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const quickQuestions = [
   "Show today's sales performance",
@@ -56,6 +58,12 @@ export function ChatInterface() {
   ]);
   const [inputMessage, setInputMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  const messagesEndRef = useRef(null);
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
 
   const mockResponses = {
     "sales": "Today's sales are performing exceptionally well! We've generated $47,500 in revenue so far, which is 15% above our daily target. Top performing products include Enterprise Software Licenses and Professional Services.",
@@ -79,31 +87,101 @@ export function ChatInterface() {
     setInputMessage('');
     setLoading(true);
 
-    // Simulate AI processing delay
-    setTimeout(() => {
-      let response = mockResponses.default;
+    // Create placeholder for streaming response
+    const aiMessageId = Date.now() + 1;
+    const aiResponse = {
+      id: aiMessageId,
+      message: '',
+      type: 'assistant',
+      timestamp: new Date().toISOString(),
+    };
+    
+    setMessages(prev => [...prev, aiResponse]);
+
+    try {
+      // Call the API with streaming support
+      const response = await fetch('/api/ai-chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: message.trim(),
+          conversationHistory: messages.slice(-10),
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to get AI response');
+      }
+
+      // Handle streaming response
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let accumulatedMessage = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value, { stream: true });
+        const lines = chunk.split('\n').filter(line => line.trim() !== '');
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            const data = line.slice(6);
+            if (data === '[DONE]') continue;
+
+            try {
+              const parsed = JSON.parse(data);
+              if (parsed.content) {
+                accumulatedMessage += parsed.content;
+                
+                // Update the message in real-time
+                setMessages(prev => 
+                  prev.map(msg => 
+                    msg.id === aiMessageId 
+                      ? { ...msg, message: accumulatedMessage }
+                      : msg
+                  )
+                );
+              }
+            } catch (e) {
+              // Skip invalid JSON
+            }
+          }
+        }
+      }
+
+      setLoading(false);
+    } catch (error) {
+      console.error('Error sending message:', error);
+      
+      // Fallback to mock response if API fails
+      let fallbackResponse = mockResponses.default;
       const messageLower = message.toLowerCase();
       
       if (messageLower.includes('sales') || messageLower.includes('today')) {
-        response = mockResponses.sales;
+        fallbackResponse = mockResponses.sales;
       } else if (messageLower.includes('inventory') || messageLower.includes('stock')) {
-        response = mockResponses.inventory;
+        fallbackResponse = mockResponses.inventory;
       } else if (messageLower.includes('revenue') || messageLower.includes('summary')) {
-        response = mockResponses.revenue;
+        fallbackResponse = mockResponses.revenue;
       } else if (messageLower.includes('customer') || messageLower.includes('churn')) {
-        response = mockResponses.customer;
+        fallbackResponse = mockResponses.customer;
       }
 
-      const aiResponse = {
-        id: Date.now() + 1,
-        message: response,
-        type: 'assistant',
-        timestamp: new Date().toISOString(),
-      };
+      // Update the AI message with fallback
+      setMessages(prev => 
+        prev.map(msg => 
+          msg.id === aiMessageId 
+            ? { ...msg, message: `⚠️ Using offline mode: ${fallbackResponse}` }
+            : msg
+        )
+      );
       
-      setMessages(prev => [...prev, aiResponse]);
       setLoading(false);
-    }, 1500);
+    }
   };
 
   const handleSubmit = (e) => {
@@ -112,7 +190,7 @@ export function ChatInterface() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-2">
       {/* Header */}
       <div>
         <h1 className="text-3xl font-bold tracking-tight">AI Assistant</h1>
@@ -122,10 +200,10 @@ export function ChatInterface() {
       </div>
 
       {/* AI Insights Cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-2">
         {aiInsights.map((insight, index) => (
           <Card key={index}>
-            <CardHeader className="pb-2">
+            <CardHeader className="pb-2 ">
               <div className="flex items-center justify-between">
                 <Brain className="h-5 w-5 text-primary" />
                 <Badge variant="secondary">{insight.confidence}% confidence</Badge>
@@ -142,7 +220,7 @@ export function ChatInterface() {
       <div className="grid gap-6 lg:grid-cols-4">
         {/* Chat Interface */}
         <div className="lg:col-span-3">
-          <Card className="h-[600px] flex flex-col">
+          <Card className="h-[calc(100vh-350px)] min-h-[400px] max-h-[800px] flex flex-col">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <MessageSquare className="h-5 w-5" />
@@ -152,9 +230,9 @@ export function ChatInterface() {
                 Ask questions about your business data and get intelligent insights
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex-1 flex flex-col">
+            <CardContent className="flex-1 flex flex-col overflow-hidden">
               {/* Messages */}
-              <div className="flex-1 overflow-y-auto space-y-4 mb-4">
+              <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-4 mb-4 pr-2 scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent">
                 {messages.map((message) => (
                   <div
                     key={message.id}
@@ -167,13 +245,22 @@ export function ChatInterface() {
                           : 'bg-muted'
                       }`}
                     >
-                      <p className="text-sm">{message.message}</p>
-                      <p className="text-xs opacity-70 mt-1">
+                      <div className="text-sm prose prose-sm max-w-none dark:prose-invert prose-headings:mt-2 prose-headings:mb-1 prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0">
+                        {message.type === 'assistant' ? (
+                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                            {message.message}
+                          </ReactMarkdown>
+                        ) : (
+                          <p>{message.message}</p>
+                        )}
+                      </div>
+                      <p className="text-xs opacity-70 mt-2">
                         {new Date(message.timestamp).toLocaleTimeString()}
                       </p>
                     </div>
                   </div>
                 ))}
+                <div ref={messagesEndRef} />
                 {loading && (
                   <div className="flex justify-start">
                     <div className="bg-muted rounded-lg p-3">
