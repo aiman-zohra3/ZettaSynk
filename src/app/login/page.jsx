@@ -31,8 +31,8 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800">
-      <Card className="w-full max-w-md">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-white to-white dark:from-gray-900 dark:to-gray-800">
+      <Card className="w-full max-w-lg  ">
         <CardHeader className="text-center">
           <CardTitle className="text-2xl font-bold">Welcome to ZettaSynk</CardTitle>
           <CardDescription>

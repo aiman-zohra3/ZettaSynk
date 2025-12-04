@@ -5,8 +5,8 @@ from typing import Dict, List, Any, Optional
 import structlog
 
 from app.services.odoo_service import get_odoo_service
-from app.services.hubspot_service import HubSpotService
-from app.services.llm_service import LLMService
+# from app.services.hubspot_service import HubSpotService
+# from app.services.llm_service import LLMService
 
 logger = structlog.get_logger()
 
@@ -35,9 +35,11 @@ class MCPServer:
         """Initialize service connections"""
         try:
             self.odoo_service = get_odoo_service()
-            self.hubspot_service = HubSpotService()
-            self.llm_service = LLMService()
-            logger.info("MCP services initialized")
+            # self.hubspot_service = HubSpotService()
+            # self.llm_service = LLMService()
+            self.hubspot_service = None
+            self.llm_service = None
+            logger.info("MCP services initialized (Odoo only)")
         except Exception as e:
             logger.error(f"Error initializing services: {str(e)}")
         
