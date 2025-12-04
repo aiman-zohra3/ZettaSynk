@@ -1,0 +1,265 @@
+{
+  "name": "zettasynk-mcp-server",
+  "version": "1.0.0",
+  "description": "MCP Server for ZettaSynk Enterprise Intelligence Platform",
+  "tools": [
+    {
+      "name": "search_hubspot_contacts",
+      "description": "Search for contacts in HubSpot CRM by various criteria",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search query (name, email, company)"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of results",
+            "default": 10
+          }
+        },
+        "required": ["query"]
+      }
+    },
+    {
+      "name": "create_hubspot_deal",
+      "description": "Create a new deal in HubSpot CRM",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "deal_name": {
+            "type": "string",
+            "description": "Name of the deal"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Deal amount"
+          },
+          "stage": {
+            "type": "string",
+            "description": "Deal stage"
+          },
+          "contact_id": {
+            "type": "string",
+            "description": "Associated contact ID"
+          }
+        },
+        "required": ["deal_name", "amount"]
+      }
+    },
+    {
+      "name": "get_odoo_inventory",
+      "description": "Get inventory data from Odoo ERP",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "description": "Product ID (optional)"
+          },
+          "category": {
+            "type": "string",
+            "description": "Product category (optional)"
+          },
+          "low_stock_only": {
+            "type": "boolean",
+            "description": "Return only low stock items",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "name": "create_odoo_sales_order",
+      "description": "Create a sales order in Odoo ERP",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Customer/Partner ID"
+          },
+          "order_lines": {
+            "type": "array",
+            "description": "Order line items",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product_id": {
+                  "type": "integer"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "price": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "required": ["customer_id", "order_lines"]
+      }
+    },
+    {
+      "name": "query_business_data",
+      "description": "Query integrated business data using natural language with RAG",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Natural language query about business data"
+          },
+          "context": {
+            "type": "string",
+            "description": "Additional context (crm, erp, all)",
+            "default": "all"
+          },
+          "include_sources": {
+            "type": "boolean",
+            "description": "Include source references",
+            "default": true
+          }
+        },
+        "required": ["query"]
+      }
+    },
+    {
+      "name": "sync_crm_to_erp",
+      "description": "Synchronize customer data from HubSpot to Odoo",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "description": "HubSpot contact ID to sync"
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Force sync even if already synced",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "name": "get_customer_360_view",
+      "description": "Get unified 360-degree customer view from CRM and ERP",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "description": "Customer identifier (email, HubSpot ID, or Odoo ID)"
+          }
+        },
+        "required": ["customer_id"]
+      }
+    },
+    {
+      "name": "analyze_sales_trends",
+      "description": "Analyze sales trends across CRM and ERP data",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "Time period (daily, weekly, monthly, quarterly)",
+            "default": "monthly"
+          },
+          "months": {
+            "type": "integer",
+            "description": "Number of months to analyze",
+            "default": 6
+          }
+        }
+      }
+    },
+    {
+      "name": "predict_revenue",
+      "description": "Predict revenue based on pipeline and historical data",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "forecast_months": {
+            "type": "integer",
+            "description": "Number of months to forecast",
+            "default": 3
+          },
+          "confidence_level": {
+            "type": "number",
+            "description": "Confidence level (0-1)",
+            "default": 0.8
+          }
+        }
+      }
+    },
+    {
+      "name": "identify_at_risk_customers",
+      "description": "Identify customers at risk of churning using AI analysis",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "threshold": {
+            "type": "number",
+            "description": "Risk threshold (0-1)",
+            "default": 0.7
+          },
+          "include_recommendations": {
+            "type": "boolean",
+            "description": "Include action recommendations",
+            "default": true
+          }
+        }
+      }
+    }
+  ],
+  "resources": [
+    {
+      "name": "crm_contacts",
+      "uri": "hubspot://contacts",
+      "description": "HubSpot CRM contacts"
+    },
+    {
+      "name": "crm_deals",
+      "uri": "hubspot://deals",
+      "description": "HubSpot CRM deals"
+    },
+    {
+      "name": "erp_inventory",
+      "uri": "odoo://inventory",
+      "description": "Odoo ERP inventory"
+    },
+    {
+      "name": "erp_sales",
+      "uri": "odoo://sales",
+      "description": "Odoo ERP sales orders"
+    }
+  ],
+  "prompts": [
+    {
+      "name": "customer_analysis",
+      "description": "Analyze customer behavior and health",
+      "arguments": [
+        {
+          "name": "customer_id",
+          "description": "Customer identifier",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "revenue_forecast",
+      "description": "Generate revenue forecast with insights",
+      "arguments": [
+        {
+          "name": "time_period",
+          "description": "Forecast period",
+          "required": false
+        }
+      ]
+    }
+  ]
+}
