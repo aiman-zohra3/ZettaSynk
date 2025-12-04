@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Download, Search, Filter, RefreshCw } from 'lucide-react';
+import { Shimmer } from '@/components/ui/shimmer';
 
 export default function ModuleDetailPage() {
   const params = useParams();
@@ -18,6 +19,7 @@ export default function ModuleDetailPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [recordsPerPage] = useState(20);
   const [searchTerm, setSearchTerm] = useState('');
+  const [exportMessage, setExportMessage] = useState(null);
 
   // Module display names
   const moduleDisplayNames = {
@@ -114,12 +116,143 @@ export default function ModuleDetailPage() {
     return str.length > 50 ? str.substring(0, 50) + '...' : str;
   };
 
+  const handleExport = () => {
+    if (records.length === 0) {
+      setExportMessage({ type: 'error', text: 'No records to export' });
+      setTimeout(() => setExportMessage(null), 3000);
+      return;
+    }
+
+    try {
+      const displayFields = getDisplayFields();
+      
+      // Create CSV header
+      const headers = ['ID', ...displayFields.map(([_, fieldInfo]) => fieldInfo.string || 'Unknown')];
+      const csvHeader = headers.join(',');
+      
+      // Create CSV rows
+      const csvRows = records.map(record => {
+        const row = [
+          record.id,
+          ...displayFields.map(([fieldName, fieldInfo]) => {
+            const value = record[fieldName];
+            
+            // Format value for CSV
+            let formattedValue = '';
+            if (value === false || value === null || value === undefined) {
+              formattedValue = '';
+            } else if (Array.isArray(value)) {
+              if (value.length === 2 && typeof value[1] === 'string') {
+                formattedValue = value[1];
+              } else {
+                formattedValue = value.join('; ');
+              }
+            } else if (typeof value === 'boolean') {
+              formattedValue = value ? 'Yes' : 'No';
+            } else if (typeof value === 'object') {
+              formattedValue = JSON.stringify(value);
+            } else {
+              formattedValue = String(value);
+            }
+            
+            // Escape commas and quotes for CSV
+            if (formattedValue.includes(',') || formattedValue.includes('"') || formattedValue.includes('\n')) {
+              formattedValue = `"${formattedValue.replace(/"/g, '""')}"`;
+            }
+            
+            return formattedValue;
+          })
+        ];
+        return row.join(',');
+      });
+      
+      // Combine header and rows
+      const csvContent = [csvHeader, ...csvRows].join('\n');
+      
+      // Create blob and download
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      
+      link.setAttribute('href', url);
+      link.setAttribute('download', `${moduleName}_export_${new Date().toISOString().split('T')[0]}.csv`);
+      link.style.visibility = 'hidden';
+      
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      // Clean up
+      URL.revokeObjectURL(url);
+      
+      // Show success message
+      setExportMessage({ 
+        type: 'success', 
+        text: `Successfully exported ${records.length} records to CSV` 
+      });
+      setTimeout(() => setExportMessage(null), 3000);
+    } catch (err) {
+      console.error('Export error:', err);
+      setExportMessage({ type: 'error', text: 'Failed to export data' });
+      setTimeout(() => setExportMessage(null), 3000);
+    }
+  };
+
   if (loading && !moduleData) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 p-6">
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 border border-gray-200 rounded-2xl p-6">
         <div className="max-w-7xl mx-auto">
-          <div className="flex items-center justify-center h-96">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+          {/* Header Skeleton */}
+          <div className="mb-6">
+            <Shimmer className="h-6 w-48 mb-4" />
+            
+            <div className="bg-white rounded-xl shadow-lg p-6">
+              <div className="flex items-center justify-between">
+                <div className="flex-1">
+                  <Shimmer className="h-8 w-64 mb-3" />
+                  <Shimmer className="h-5 w-96 mb-2" />
+                  <Shimmer className="h-4 w-72" />
+                </div>
+                
+                <div className="flex gap-3">
+                  <Shimmer className="h-10 w-28" />
+                  <Shimmer className="h-10 w-28" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Table Skeleton */}
+          <div className="bg-white rounded-xl shadow-lg overflow-hidden p-6">
+            <div className="space-y-4">
+              <div className="flex gap-4">
+                <Shimmer className="h-12 w-20" />
+                <Shimmer className="h-12 flex-1" />
+                <Shimmer className="h-12 flex-1" />
+                <Shimmer className="h-12 flex-1" />
+                <Shimmer className="h-12 flex-1" />
+              </div>
+              
+              {[...Array(8)].map((_, i) => (
+                <div key={i} className="flex gap-4">
+                  <Shimmer className="h-10 w-20" />
+                  <Shimmer className="h-10 flex-1" />
+                  <Shimmer className="h-10 flex-1" />
+                  <Shimmer className="h-10 flex-1" />
+                  <Shimmer className="h-10 flex-1" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Statistics Cards Skeleton */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
+            {[...Array(3)].map((_, i) => (
+              <div key={i} className="bg-white rounded-xl shadow-lg p-6">
+                <Shimmer className="h-6 w-32 mb-3" />
+                <Shimmer className="h-10 w-24" />
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -157,7 +290,44 @@ export default function ModuleDetailPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-purple-50 border border-gray-200 rounded-2xl p-6">
-      <div className="max-w-7xl mx-auto">
+      <style jsx>{`
+        @keyframes slideIn {
+          from {
+            transform: translateX(100%);
+            opacity: 0;
+          }
+          to {
+            transform: translateX(0);
+            opacity: 1;
+          }
+        }
+        .animate-slide-in {
+          animation: slideIn 0.3s ease-out;
+        }
+      `}</style>
+        <div className="max-w-8xl mx-auto">
+          {/* Toast Notification */}
+          {exportMessage && (
+            <div 
+              className={`fixed top-4 right-4 z-50 px-6 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-slide-in ${
+                exportMessage.type === 'success' 
+                  ? 'bg-green-600 text-white' 
+                  : 'bg-red-600 text-white'
+              }`}
+            >
+              {exportMessage.type === 'success' ? (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+              ) : (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              )}
+              <span className="font-medium">{exportMessage.text}</span>
+            </div>
+          )}
+
         {/* Header */}
         <div className="mb-6">
           <button
@@ -185,14 +355,19 @@ export default function ModuleDetailPage() {
               <div className="flex gap-3">
                 <button
                   onClick={handleRefresh}
-                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                  className="flex items-center gap-2 px-4 py-2 bg-gray-200 text-black rounded-lg hover:bg-gray-300 transition-colors"
                   disabled={loading}
                 >
                   <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
                   Refresh
                 </button>
                 
-                <button className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors">
+                <button 
+                  onClick={handleExport}
+                  className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={loading || records.length === 0}
+                  title={records.length === 0 ? 'No records to export' : 'Export to CSV'}
+                >
                   <Download size={18} />
                   Export
                 </button>
@@ -203,45 +378,67 @@ export default function ModuleDetailPage() {
 
         {/* Data Table */}
         <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gradient-to-r from-blue-600 to-purple-600 text-white">
-                <tr>
-                  <th className="px-4 py-3 text-left text-sm font-semibold">ID</th>
-                  {displayFields.map(([fieldName, fieldInfo]) => (
-                    <th key={fieldName} className="px-4 py-3 text-left text-sm font-semibold">
-                      {fieldInfo.string || fieldName}
-                    </th>
+          {loading ? (
+            <div className="p-6">
+              <div className="space-y-4">
+                <div className="flex gap-4">
+                  <Shimmer className="h-12 w-20" />
+                  {[...Array(displayFields.length || 4)].map((_, i) => (
+                    <Shimmer key={i} className="h-12 flex-1" />
                   ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200">
-                {records.length === 0 ? (
+                </div>
+                
+                {[...Array(8)].map((_, i) => (
+                  <div key={i} className="flex gap-4">
+                    <Shimmer className="h-10 w-20" />
+                    {[...Array(displayFields.length || 4)].map((_, j) => (
+                      <Shimmer key={j} className="h-10 flex-1" />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-gradient-to-r from-gray-200 to-gray-100 text-black">
                   <tr>
-                    <td colSpan={displayFields.length + 1} className="px-4 py-8 text-center text-gray-500">
-                      No records found
-                    </td>
+                    <th className="px-4 py-3 text-left text-sm font-semibold">ID</th>
+                    {displayFields.map(([fieldName, fieldInfo]) => (
+                      <th key={fieldName} className="px-4 py-3 text-left text-sm font-semibold">
+                        {fieldInfo.string || fieldName}
+                      </th>
+                    ))}
                   </tr>
-                ) : (
-                  records.map((record, index) => (
-                    <tr 
-                      key={record.id} 
-                      className={`hover:bg-blue-50 transition-colors ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}`}
-                    >
-                      <td className="px-4 py-3 text-sm font-medium text-blue-600">
-                        #{record.id}
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {records.length === 0 ? (
+                    <tr>
+                      <td colSpan={displayFields.length + 1} className="px-4 py-8 text-center text-gray-500">
+                        No records found
                       </td>
-                      {displayFields.map(([fieldName, fieldInfo]) => (
-                        <td key={fieldName} className="px-4 py-3 text-sm text-gray-700">
-                          {formatFieldValue(record[fieldName], fieldInfo)}
-                        </td>
-                      ))}
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    records.map((record, index) => (
+                      <tr 
+                        key={record.id} 
+                        className={`hover:bg-blue-50 transition-colors ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}`}
+                      >
+                        <td className="px-4 py-3 text-sm font-medium text-black-700">
+                          #{record.id}
+                        </td>
+                        {displayFields.map(([fieldName, fieldInfo]) => (
+                          <td key={fieldName} className="px-4 py-3 text-sm text-gray-700">
+                            {formatFieldValue(record[fieldName], fieldInfo)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {/* Pagination */}
           {totalPages > 1 && (
@@ -297,20 +494,33 @@ export default function ModuleDetailPage() {
 
         {/* Statistics Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
-          <div className="bg-white rounded-xl shadow-lg p-6">
-            <h3 className="text-lg font-semibold text-gray-700 mb-2">Total Records</h3>
-            <p className="text-3xl font-bold text-blue-600">{totalCount}</p>
-          </div>
-          
-          <div className="bg-white rounded-xl shadow-lg p-6">
-            <h3 className="text-lg font-semibold text-gray-700 mb-2">Fields Available</h3>
-            <p className="text-3xl font-bold text-purple-600">{Object.keys(fields).length}</p>
-          </div>
-          
-          <div className="bg-white rounded-xl shadow-lg p-6">
-            <h3 className="text-lg font-semibold text-gray-700 mb-2">Current Page</h3>
-            <p className="text-3xl font-bold text-green-600">{currentPage} / {totalPages}</p>
-          </div>
+          {loading ? (
+            <>
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="bg-white rounded-xl shadow-lg p-6">
+                  <Shimmer className="h-6 w-32 mb-3" />
+                  <Shimmer className="h-10 w-24" />
+                </div>
+              ))}
+            </>
+          ) : (
+            <>
+              <div className="bg-white rounded-xl shadow-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-700 mb-2">Total Records</h3>
+                <p className="text-3xl font-bold text-blue-600">{totalCount}</p>
+              </div>
+              
+              <div className="bg-white rounded-xl shadow-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-700 mb-2">Fields Available</h3>
+                <p className="text-3xl font-bold text-purple-600">{Object.keys(fields).length}</p>
+              </div>
+              
+              <div className="bg-white rounded-xl shadow-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-700 mb-2">Current Page</h3>
+                <p className="text-3xl font-bold text-green-600">{currentPage} / {totalPages}</p>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

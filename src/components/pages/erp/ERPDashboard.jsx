@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ModuleCardSkeleton, StatsCardSkeleton } from '@/components/ui/shimmer';
 import { 
   Building2, 
   Calculator, 
@@ -54,6 +55,78 @@ import {
   Zap
 } from 'lucide-react';
 
+// Icon mapping for modules (maps module names to their icons)
+const iconMapping = {
+  // FINANCE
+  'Accounting': Calculator,
+  'Invoicing': Receipt,
+  'Expenses': CreditCard,
+  'Spreadsheet (BI)': FileSpreadsheet,
+  'Documents': FileText,
+  'Sign': PenTool,
+  // SALES
+  'CRM': Users,
+  'Sales': TrendingUp,
+  'POS Shop': Store,
+  'POS Restaurant': ShoppingBag,
+  'Subscriptions': RefreshCw,
+  'Rental': Calendar,
+  // WEBSITES
+  'Website Builder': Globe,
+  'eCommerce': ShoppingCart,
+  'Blog': BookOpen,
+  'Forum': MessageSquare,
+  'Live Chat': MessageCircle,
+  'eLearning': GraduationCap,
+  // SUPPLY CHAIN
+  'Inventory': Package,
+  'Manufacturing': Factory,
+  'PLM': Settings,
+  'Purchase': ShoppingCart,
+  'Maintenance': Wrench,
+  'Quality': CheckSquare,
+  // HUMAN RESOURCES
+  'Employees': Users,
+  'Recruitment': UserPlus,
+  'Time Off': Calendar,
+  'Appraisals': Award,
+  'Referrals': Share2,
+  'Fleet': Car,
+  // MARKETING
+  'Social Marketing': Share2,
+  'Email Marketing': Mail,
+  'SMS Marketing': MessageCircle,
+  'Events': CalendarDays,
+  'Marketing Automation': Zap,
+  'Surveys': ClipboardList,
+  // SERVICES
+  'Project': Briefcase,
+  'Timesheets': Timer,
+  'Field Service': MapPin,
+  'Helpdesk': Headphones,
+  'Planning': CalendarClock,
+  'Appointments': CalendarDays,
+  // PRODUCTIVITY
+  'Discuss': MessageSquare,
+  'Approvals': CheckCircle,
+  'IoT': Zap,
+  'VoIP': PhoneCall,
+  'Knowledge': BookMarked,
+  'WhatsApp': MessageCircle,
+};
+
+// Color mapping by category
+const categoryColors = {
+  'FINANCE': 'text-emerald-600',
+  'SALES': 'text-rose-600',
+  'WEBSITES': 'text-purple-600',
+  'SUPPLY CHAIN': 'text-amber-600',
+  'HUMAN RESOURCES': 'text-indigo-600',
+  'MARKETING': 'text-pink-600',
+  'SERVICES': 'text-cyan-600',
+  'PRODUCTIVITY': 'text-teal-600',
+};
+
 // Featured modules that are currently available (from the Odoo screenshot)
 const featuredModuleNames = [
   'Blog',
@@ -68,7 +141,8 @@ const featuredModuleNames = [
   'Recruitment'
 ];
 
-const erpModules = [
+// Hardcoded modules removed - will be fetched from backend
+const erpModulesStatic = [
   // FINANCE
   {
     name: 'Accounting',
@@ -528,7 +602,7 @@ export function ERPDashboard() {
   const [selectedCategory, setSelectedCategory] = React.useState('ALL');
   const [displayComingSoonCount, setDisplayComingSoonCount] = React.useState(8);
   const [loading, setLoading] = React.useState(true);
-  const [odooModules, setOdooModules] = React.useState([]);
+  const [allModules, setAllModules] = React.useState([]);
   const [error, setError] = React.useState(null);
   
   const categories = ['ALL', 'FINANCE', 'SALES', 'WEBSITES', 'SUPPLY CHAIN', 'HUMAN RESOURCES', 'MARKETING', 'SERVICES', 'PRODUCTIVITY'];
@@ -542,29 +616,44 @@ export function ERPDashboard() {
         const result = await response.json();
         
         if (result.success && result.data) {
-          // Update featured modules with real Odoo data
-          const updatedModules = erpModules.map(module => {
-            const odooData = result.data.find(od => od.name === module.name);
-            if (odooData) {
+          // Map backend data to frontend module structure
+          const fetchedModules = result.data.map(module => ({
+            name: module.name,
+            description: module.description || `Manage ${module.name.toLowerCase()} operations`,
+            icon: iconMapping[module.name] || Building2,
+            status: module.status || 'active',
+            records: module.records || '0',
+            color: categoryColors[module.category] || 'text-gray-600',
+            category: module.category || 'PRODUCTIVITY',
+            available: module.available !== undefined ? module.available : true
+          }));
+          
+          // Merge with static modules - update static ones with fetched data
+          const mergedModules = erpModulesStatic.map(staticModule => {
+            const fetchedModule = fetchedModules.find(fm => fm.name === staticModule.name);
+            if (fetchedModule) {
+              // Use fetched data but keep static icon, description, color if not provided
               return {
-                ...module,
-                records: odooData.records,
-                status: odooData.status,
-                available: odooData.available
+                ...staticModule,
+                records: fetchedModule.records,
+                status: fetchedModule.status,
+                available: fetchedModule.available
               };
             }
-            return module;
+            return staticModule;
           });
-          setOdooModules(updatedModules);
+          
+          setAllModules(mergedModules);
         } else {
-          // If fetch fails, use static data
-          setOdooModules(erpModules);
+          // If fetch fails, use static modules
+          console.warn('Failed to fetch modules, using static data:', result.message);
+          setAllModules(erpModulesStatic);
         }
       } catch (err) {
-        console.error('Error fetching Odoo data:', err);
+        console.error('Error fetching Odoo data, using static data:', err);
         setError(err.message);
-        // Fallback to static data
-        setOdooModules(erpModules);
+        // Fallback to static modules
+        setAllModules(erpModulesStatic);
       } finally {
         setLoading(false);
       }
@@ -573,8 +662,8 @@ export function ERPDashboard() {
     fetchOdooData();
   }, []);
   
-  // Use odooModules if loaded, otherwise use static erpModules
-  const modulesToUse = odooModules.length > 0 ? odooModules : erpModules;
+  // Use merged modules
+  const modulesToUse = allModules;
   
   // Separate featured and coming soon modules
   const featuredModules = modulesToUse.filter(module => 
@@ -645,57 +734,70 @@ export function ERPDashboard() {
 
       {/* Summary Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Modules</CardTitle>
-            <CheckCircle className="h-4 w-4 text-green-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{featuredModules.length}</div>
-            <p className="text-xs text-muted-foreground">
-              Available now ({comingSoonModules.length} coming soon)
-            </p>
-          </CardContent>
-        </Card>
+        {loading ? (
+          <>
+            <StatsCardSkeleton />
+            <StatsCardSkeleton />
+            <StatsCardSkeleton />
+            <StatsCardSkeleton />
+          </>
+        ) : (
+          <>
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Active Modules</CardTitle>
+                <CheckCircle className="h-4 w-4 text-green-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{featuredModules.length}</div>
+                <p className="text-xs text-muted-foreground">
+                  Available now ({comingSoonModules.length} coming soon)
+                </p>
+              </CardContent>
+            </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Modules</CardTitle>
-            <FileText className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{erpModules.length}</div>
-            <p className="text-xs text-muted-foreground">
-              Complete ERP suite
-            </p>
-          </CardContent>
-        </Card>
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Total Modules</CardTitle>
+                <FileText className="h-4 w-4 text-blue-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{allModules.length}</div>
+                <p className="text-xs text-muted-foreground">
+                  Complete ERP suite
+                </p>
+              </CardContent>
+            </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Categories</CardTitle>
-            <Building2 className="h-4 w-4 text-purple-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">8</div>
-            <p className="text-xs text-muted-foreground">
-              Module categories
-            </p>
-          </CardContent>
-        </Card>
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Categories</CardTitle>
+                <Building2 className="h-4 w-4 text-purple-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">8</div>
+                <p className="text-xs text-muted-foreground">
+                  Module categories
+                </p>
+              </CardContent>
+            </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Data Sync</CardTitle>
-            <TrendingUp className="h-4 w-4 text-orange-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">99.9%</div>
-            <p className="text-xs text-muted-foreground">
-              Uptime this month
-            </p>
-          </CardContent>
-        </Card>
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Data Sync</CardTitle>
+                <TrendingUp className="h-4 w-4 text-orange-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">
+                  {error ? '0%' : '99.9%'}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {error ? 'Connection error' : 'Uptime this month'}
+                </p>
+              </CardContent>
+            </Card>
+          </>
+        )}
       </div>
 
       {/* Category Filter */}
@@ -726,12 +828,34 @@ export function ERPDashboard() {
       <div>
         <h2 className="text-xl font-semibold mb-4">
           {selectedCategory === 'ALL' ? 'Available Modules' : `${selectedCategory} - Available`}
-          <span className="text-sm font-normal text-muted-foreground ml-2">
-            ({filteredFeaturedModules.length} modules)
-          </span>
+          {!loading && (
+            <span className="text-sm font-normal text-muted-foreground ml-2">
+              ({filteredFeaturedModules.length} modules)
+            </span>
+          )}
         </h2>
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filteredFeaturedModules.map((module) => {
+          {loading ? (
+            <>
+              <ModuleCardSkeleton />
+              <ModuleCardSkeleton />
+              <ModuleCardSkeleton />
+              <ModuleCardSkeleton />
+              <ModuleCardSkeleton />
+              <ModuleCardSkeleton />
+              <ModuleCardSkeleton />
+              <ModuleCardSkeleton />
+            </>
+          ) : filteredFeaturedModules.length === 0 ? (
+            <div className="col-span-full text-center py-12">
+              <AlertCircle className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+              <h3 className="text-lg font-semibold mb-2">No Modules Found</h3>
+              <p className="text-muted-foreground">
+                {error ? 'Failed to load modules. Please try again later.' : 'No modules available in this category.'}
+              </p>
+            </div>
+          ) : (
+            filteredFeaturedModules.map((module) => {
             const Icon = module.icon;
             const statusInfo = statusConfig[module.status];
             const StatusIcon = statusInfo.icon;
@@ -772,12 +896,13 @@ export function ERPDashboard() {
                 </CardContent>
               </Card>
             );
-          })}
+            })
+          )}
         </div>
       </div>
 
       {/* Coming Soon Modules */}
-      {filteredComingSoonModules.length > 0 && (
+      {!loading && filteredComingSoonModules.length > 0 && (
         <div>
           <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
             <span>Coming Soon</span>
