@@ -241,6 +241,34 @@ class OdooClient:
             import traceback
             traceback.print_exc(file=os.sys.stderr)
             return []
+    
+    def search_count(self, model_name, domain):
+        """
+        Count records matching the domain
+        
+        Args:
+            model_name: Name of the model (e.g., 'res.partner')
+            domain: Search domain (e.g., [('is_company', '=', True)])
+            
+        Returns:
+            Integer count of matching records
+        """
+        try:
+            print(f"[DEBUG] search_count: model={model_name}, domain={domain}", file=os.sys.stderr)
+            # Don't wrap empty domain in another list - pass it directly
+            args = [domain] if domain else []
+            result = self._execute(
+                model_name,
+                "search_count",
+                args
+            )
+            print(f"[DEBUG] search_count result: {result}", file=os.sys.stderr)
+            return result if result else 0
+        except Exception as e:
+            print(f"[ERROR] Error in search_count: {str(e)}", file=os.sys.stderr)
+            import traceback
+            traceback.print_exc(file=os.sys.stderr)
+            return 0
 
     def read_records(self, model_name, ids, fields=None):
         """
@@ -343,19 +371,21 @@ class OdooService:
     def _load_config(self):
         """Load Odoo configuration from environment variables"""
         try:
-            # Get configuration from environment
-            url = os.getenv("ODOO_URL")
-            db = os.getenv("ODOO_DB")
-            username = os.getenv("ODOO_USERNAME")
-            password = os.getenv("ODOO_PASSWORD")
+            # Get configuration from settings
+            from app.config import settings
+            
+            url = settings.ODOO_URL
+            db = settings.ODOO_DB
+            username = settings.ODOO_USERNAME
+            password = settings.ODOO_PASSWORD
             
             if not all([url, db, username, password]):
                 logger.warning("Odoo credentials not configured. Service will operate in mock mode.")
                 return
             
             # Get additional options
-            timeout = int(os.getenv("ODOO_TIMEOUT", "30"))
-            verify_ssl = os.getenv("ODOO_VERIFY_SSL", "1").lower() in ["1", "true", "yes"]
+            timeout = 30  # Default timeout
+            verify_ssl = True  # Default verify SSL
             
             logger.info(f"Initializing Odoo client for {url}")
             self.client = OdooClient(

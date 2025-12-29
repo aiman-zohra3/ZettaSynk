@@ -11,7 +11,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        case_sensitive=False
+        case_sensitive=False,
+        extra="ignore"  # Ignore extra fields from .env
     )
     
     # App Configuration
@@ -68,7 +69,16 @@ class Settings(BaseSettings):
     CHROMA_HOST: str = "localhost"
     CHROMA_PORT: int = 8001
     CHROMA_COLLECTION: str = "zettasynk_embeddings"
+    CHROMA_PERSIST_DIR: str = "./data/chroma"
     EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
+    EMBEDDING_DIMENSION: int = 384
+    
+    # RAG Configuration
+    RAG_TOP_K: int = 5
+    RAG_CHUNK_SIZE: int = 500
+    RAG_CHUNK_OVERLAP: int = 50
+    RAG_MIN_RELEVANCE_SCORE: float = 0.25
+    RAG_CONTEXT_MAX_TOKENS: int = 4000
     
     # MCP Configuration
     MCP_SERVER_HOST: str = "localhost"

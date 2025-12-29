@@ -15,6 +15,7 @@ from app.core.mcp_server import MCPServer
 from app.database.connection import init_db, close_db
 from app.api.v1 import hubspot, odoo, llm, sync
 from app.api import webhooks
+from app.api.routes import rag
 from app.utils.logger import setup_logging
 
 # Setup logging
@@ -165,6 +166,12 @@ app.include_router(
     webhooks.router,
     prefix=f"{settings.API_PREFIX}/webhooks",
     tags=["Webhooks"]
+)
+
+app.include_router(
+    rag.router,
+    prefix=f"{settings.API_PREFIX}/rag",
+    tags=["RAG & Vector Search"]
 )
 
 

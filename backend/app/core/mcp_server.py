@@ -5,8 +5,9 @@ from typing import Dict, List, Any, Optional
 import structlog
 
 from app.services.odoo_service import get_odoo_service
+from app.ai.rag_pipeline import get_rag_pipeline
+from app.services.llm_service import get_llm_service
 # from app.services.hubspot_service import HubSpotService
-# from app.services.llm_service import LLMService
 
 logger = structlog.get_logger()
 
@@ -23,11 +24,13 @@ class MCPServer:
         self.odoo_service = None
         self.hubspot_service = None
         self.llm_service = None
+        self.rag_pipeline = None
         
     async def initialize(self):
         """Initialize MCP server and load tools"""
         logger.info("Initializing MCP Server...")
         await self._load_tools()
+        await self._register_rag_tool()
         await self._initialize_services()
         logger.info(f"MCP Server initialized with {len(self.tools)} tools")
         
@@ -35,13 +38,39 @@ class MCPServer:
         """Initialize service connections"""
         try:
             self.odoo_service = get_odoo_service()
-            # self.hubspot_service = HubSpotService()
-            # self.llm_service = LLMService()
+            self.llm_service = get_llm_service()
+            self.rag_pipeline = get_rag_pipeline()
             self.hubspot_service = None
-            self.llm_service = None
-            logger.info("MCP services initialized (Odoo only)")
+            logger.info("MCP services initialized (Odoo, LLM, RAG)")
         except Exception as e:
             logger.error(f"Error initializing services: {str(e)}")
+    
+    async def _register_rag_tool(self):
+        """Register the odoo_retriever RAG tool"""
+        self.tools["odoo_retriever"] = {
+            "name": "odoo_retriever",
+            "description": "Retrieve relevant information from Odoo ERP database using semantic search. Use this tool to answer questions about products, orders, customers, inventory, and other business data stored in Odoo.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "The question or search query to find relevant Odoo data"
+                    },
+                    "top_k": {
+                        "type": "integer",
+                        "description": "Number of relevant documents to retrieve (default: 5)",
+                        "default": 5
+                    },
+                    "filter_model": {
+                        "type": "string",
+                        "description": "Optional: Filter results to specific Odoo model (e.g., 'product.product', 'sale.order')"
+                    }
+                },
+                "required": ["query"]
+            }
+        }
+        logger.info("Registered odoo_retriever RAG tool")
         
     async def _load_tools(self):
         """Load tool definitions from mcp.json"""
@@ -66,7 +95,9 @@ class MCPServer:
         
         try:
             # Route to appropriate service
-            if tool_name.startswith("odoo_"):
+            if tool_name == "odoo_retriever":
+                return await self._call_rag_retriever(arguments)
+            elif tool_name.startswith("odoo_"):
                 return await self._call_odoo_tool(tool_name, arguments)
             elif tool_name.startswith("hubspot_"):
                 return await self._call_hubspot_tool(tool_name, arguments)
@@ -128,14 +159,72 @@ class MCPServer:
             "result": "HubSpot tool stub"
         }
     
+    async def _call_rag_retriever(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """Call RAG retriever tool to get relevant Odoo context"""
+        if not self.rag_pipeline:
+            return {"success": False, "error": "RAG pipeline not initialized"}
+        
+        try:
+            query = arguments.get("query")
+            top_k = arguments.get("top_k", 5)
+            filter_model = arguments.get("filter_model")
+            
+            if not query:
+                return {"success": False, "error": "Query parameter is required"}
+            
+            # Retrieve relevant context
+            result = await self.rag_pipeline.query(
+                query=query,
+                top_k=top_k,
+                filter_model=filter_model
+            )
+            
+            # Format response for MCP
+            return {
+                "success": True,
+                "context": result["context"],
+                "sources": result["sources"],
+                "document_count": result["document_count"]
+            }
+            
+        except Exception as e:
+            logger.error(f"Error in RAG retriever: {str(e)}")
+            return {"success": False, "error": str(e)}
+    
     async def _call_llm_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """Call LLM-specific tools"""
-        # TODO: Implement LLM tool routing
-        return {
-            "success": True,
-            "tool": tool_name,
-            "result": "LLM tool stub"
-        }
+        if not self.llm_service:
+            return {"success": False, "error": "LLM service not initialized"}
+        
+        try:
+            if tool_name == "query_ai":
+                # Query with RAG context
+                query = arguments.get("query")
+                context = arguments.get("context", "")
+                
+                response = await self.llm_service.generate_with_context(
+                    query=query,
+                    context=context,
+                    sources=arguments.get("sources", [])
+                )
+                
+                return {
+                    "success": response["status"] == "success",
+                    "response": response.get("response", ""),
+                    "sources": response.get("sources", [])
+                }
+            
+            elif tool_name == "generate_insights":
+                data = arguments.get("data", {})
+                result = await self.llm_service.generate_insights(data)
+                return result
+            
+            else:
+                return {"success": False, "error": f"Unknown LLM tool: {tool_name}"}
+                
+        except Exception as e:
+            logger.error(f"Error in LLM tool {tool_name}: {str(e)}")
+            return {"success": False, "error": str(e)}
     
     async def _get_inventory(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """Get inventory from Odoo"""
