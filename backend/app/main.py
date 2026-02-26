@@ -13,7 +13,7 @@ import time
 from app.config import settings
 from app.core.mcp_server import MCPServer
 from app.database.connection import init_db, close_db
-from app.api.v1 import hubspot, odoo, llm, sync, crm
+from app.api.v1 import hubspot, odoo, llm, sync, crm, agent
 from app.api import webhooks
 from app.api.routes import rag
 from app.utils.logger import setup_logging
@@ -42,6 +42,11 @@ async def lifespan(app: FastAPI):
     await mcp_server.initialize()
     app.state.mcp_server = mcp_server
     logger.info("✅ MCP Server initialized")
+    
+    # Initialize Agentic AI
+    from app.core.agent import get_agent
+    get_agent(mcp_server)
+    logger.info("✅ Agentic AI initialized with MCP tools")
     
     # Start background workers
     # await start_background_workers()
@@ -178,6 +183,12 @@ app.include_router(
     crm.router,
     prefix=f"{settings.API_PREFIX}/crm",
     tags=["CRM"]
+)
+
+app.include_router(
+    agent.router,
+    prefix=f"{settings.API_PREFIX}/agent",
+    tags=["Agent"]
 )
 
 

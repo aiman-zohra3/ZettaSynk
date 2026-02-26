@@ -10,40 +10,40 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 const quickQuestions = [
-  "Show today's sales performance",
-  "What's my inventory status?",
-  "Revenue summary for this month", 
-  "Customer churn analysis",
-  "Show me top performing products",
-  "Predict next quarter sales",
-  "Identify cost reduction opportunities",
-  "Show me anomaly detection results",
+  "Show me CRM pipeline overview",
+  "How many leads do I have?",
+  "Show leads in the Qualified stage",
+  "List all contacts/customers",
+  "What's my conversion rate?",
+  "Show revenue by pipeline stage",
+  "Who are my won deals?",
+  "Show me latest CRM leads",
 ];
 
 const aiInsights = [
   {
-    title: "Revenue Trend",
-    insight: "Revenue is up 12% compared to last month, driven primarily by enterprise software sales.",
-    confidence: 94,
-    category: "financial"
+    title: "MCP Connected",
+    insight: "Live connection to Odoo v19 via Model Context Protocol. Real-time CRM data access enabled.",
+    confidence: 100,
+    category: "system"
   },
   {
-    title: "Customer Behavior", 
-    insight: "Customer retention rate improved by 8% after implementing new onboarding process.",
-    confidence: 87,
-    category: "customer"
+    title: "Agentic AI",
+    insight: "AI agent automatically selects and calls the right tools to answer your questions with real data.",
+    confidence: 95,
+    category: "ai"
   },
   {
-    title: "Inventory Optimization",
-    insight: "Recommend increasing stock for ESL-001 by 40% based on demand patterns.",
-    confidence: 91,
-    category: "inventory"
+    title: "CRM Tools",
+    insight: "7 MCP tools available: leads, contacts, pipeline stats, stages, search, count, RAG.",
+    confidence: 100,
+    category: "tools"
   },
   {
-    title: "Market Opportunity",
-    insight: "Analytics services show 23% growth potential in Q4 based on market trends.",
-    confidence: 78,
-    category: "market"
+    title: "Live Data",
+    insight: "All responses use real-time Odoo data — no cached or stale information.",
+    confidence: 98,
+    category: "data"
   }
 ];
 
@@ -51,7 +51,7 @@ export function ChatInterface() {
   const [messages, setMessages] = useState([
     {
       id: 1,
-      message: "Hello! I'm your AI assistant. I can help you analyze your business data and provide insights. What would you like to know?",
+      message: "Hello! I'm your AI assistant powered by **MCP (Model Context Protocol)**. I can query your **Odoo CRM** in real-time to help you analyze leads, contacts, pipeline data, and more. What would you like to know?",
       type: 'assistant',
       timestamp: new Date().toISOString(),
     }
@@ -142,6 +142,16 @@ export function ChatInterface() {
                   prev.map(msg => 
                     msg.id === aiMessageId 
                       ? { ...msg, message: accumulatedMessage }
+                      : msg
+                  )
+                );
+              }
+              if (parsed.metadata) {
+                // Store metadata (tools used, source) on the message
+                setMessages(prev =>
+                  prev.map(msg =>
+                    msg.id === aiMessageId
+                      ? { ...msg, metadata: parsed.metadata }
                       : msg
                   )
                 );
@@ -254,6 +264,13 @@ export function ChatInterface() {
                           <p>{message.message}</p>
                         )}
                       </div>
+                      {message.metadata?.source && (
+                        <div className="mt-1">
+                          <Badge variant="outline" className="text-[10px] py-0 px-1.5 opacity-70">
+                            {message.metadata.source}
+                          </Badge>
+                        </div>
+                      )}
                       <p className="text-xs opacity-70 mt-2">
                         {new Date(message.timestamp).toLocaleTimeString()}
                       </p>

@@ -11,112 +11,126 @@ export async function POST(request) {
       );
     }
 
-    // Use the backend RAG API to query with Odoo context
+    // Use the Agentic AI endpoint (MCP tool-calling)
     const backendUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-    const ragEndpoint = `${backendUrl}/api/v1/rag/query`;
+    const agentEndpoint = `${backendUrl}/api/v1/agent/chat`;
 
-    console.log(`Calling RAG endpoint: ${ragEndpoint}`);
+    console.log(`Calling Agent endpoint: ${agentEndpoint}`);
 
-    // Build system prompt with conversation history
-    let systemPrompt = `You are an intelligent business analytics AI assistant for ZettaSynk, an enterprise data integration and analytics platform. 
-
-Your role is to help users:
-- Analyze business data from their Odoo ERP system
-- Answer questions about sales, revenue, inventory, customers, and other business metrics
-- Provide recommendations for business optimization based on actual data
-- Identify trends and patterns in business data
-- Assist with data-driven decision making
-
-You have access to real-time data from the user's Odoo system through the provided context. Always use the context data to give specific, accurate answers with actual numbers and details.
-
-When the context contains relevant data:
-- Reference specific values, names, and metrics from the context
-- Cite which records or data sources you're using
-- Be precise with numbers and dates
-
-If the context doesn't contain enough information to answer fully:
-- Answer what you can from the available context
-- Clearly state what additional information would be helpful
-- Suggest related queries that might help
-
-Be concise, professional, and data-focused in your responses.`;
-
-    // Add conversation history to system prompt
-    if (conversationHistory.length > 0) {
-      systemPrompt += '\n\nPrevious conversation:\n';
-      conversationHistory.slice(-4).forEach(msg => {
-        systemPrompt += `${msg.type === 'user' ? 'User' : 'Assistant'}: ${msg.message.substring(0, 200)}\n`;
-      });
-    }
-
-    // Call backend RAG endpoint
-    const response = await fetch(ragEndpoint, {
+    // Call backend Agent endpoint with streaming
+    const response = await fetch(agentEndpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        query: message,
-        top_k: 10, // Retrieve more context for better answers
-        stream: false, // We'll handle streaming on frontend
-        system_prompt: systemPrompt
+        message: message,
+        conversation_history: conversationHistory.slice(-6).map(msg => ({
+          type: msg.type,
+          message: msg.message
+        })),
+        stream: true
       }),
     });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      console.error('RAG API Error:', errorData);
-      
-      // If backend is unavailable, return helpful error
+      console.error('Agent API Error:', response.status, errorData);
+
       if (response.status === 404 || response.status >= 500) {
         return NextResponse.json(
-          { 
-            error: 'Backend service unavailable', 
+          {
+            error: 'Backend service unavailable',
             details: 'Please ensure the backend server is running on port 8000',
             message: 'I apologize, but I cannot access the Odoo data right now. Please make sure the backend service is running.'
           },
           { status: 503 }
         );
       }
-      
+
       return NextResponse.json(
         { error: 'Failed to get response from AI service', details: errorData },
         { status: response.status }
       );
     }
 
-    const result = await response.json();
-
-    // Create a ReadableStream for streaming response to frontend
+    // Forward the SSE stream from backend to frontend
     const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const reader = response.body.getReader();
+
     const stream = new ReadableStream({
       async start(controller) {
         try {
-          // Send the complete response in chunks to simulate streaming
-          const aiResponse = result.response || 'No response generated';
-          const chunkSize = 15; // Characters per chunk
-          
-          for (let i = 0; i < aiResponse.length; i += chunkSize) {
-            const chunk = aiResponse.slice(i, i + chunkSize);
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ content: chunk })}\n\n`));
-            
-            // Small delay to simulate streaming
-            await new Promise(resolve => setTimeout(resolve, 30));
-          }
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
 
-          // Send sources information as metadata (optional)
-          if (result.sources && result.sources.length > 0) {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ 
-              metadata: { 
-                sources: result.sources.length,
-                models: [...new Set(result.sources.map(s => s.model))]
-              } 
-            })}\n\n`));
+            const text = decoder.decode(value, { stream: true });
+            const lines = text.split('\n');
+
+            for (const line of lines) {
+              if (!line.startsWith('data: ')) continue;
+              const dataStr = line.slice(6).trim();
+
+              if (dataStr === '[DONE]') {
+                controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+                continue;
+              }
+
+              try {
+                const event = JSON.parse(dataStr);
+
+                if (event.type === 'tool_call') {
+                  // Forward tool call notification
+                  controller.enqueue(encoder.encode(
+                    `data: ${JSON.stringify({
+                      type: 'tool_call',
+                      tool: event.tool,
+                      content: `🔧 Querying: ${event.tool.replace(/_/g, ' ')}...\n`
+                    })}\n\n`
+                  ));
+                } else if (event.type === 'tools_done') {
+                  // Tools finished, response coming
+                  const toolNames = (event.tools_used || []).map(t => t.replace(/_/g, ' '));
+                  if (toolNames.length > 0) {
+                    controller.enqueue(encoder.encode(
+                      `data: ${JSON.stringify({
+                        type: 'tool_call',
+                        content: `✅ Data retrieved via MCP (${toolNames.join(', ')})\n\n`
+                      })}\n\n`
+                    ));
+                  }
+                } else if (event.type === 'content') {
+                  controller.enqueue(encoder.encode(
+                    `data: ${JSON.stringify({ content: event.content })}\n\n`
+                  ));
+                } else if (event.type === 'error') {
+                  controller.enqueue(encoder.encode(
+                    `data: ${JSON.stringify({ content: `\n\n⚠️ Error: ${event.content}` })}\n\n`
+                  ));
+                } else if (event.type === 'done') {
+                  // Final event with metadata
+                  if (event.tools_used && event.tools_used.length > 0) {
+                    controller.enqueue(encoder.encode(
+                      `data: ${JSON.stringify({
+                        metadata: {
+                          tools_used: event.tools_used.map(t => t.tool),
+                          source: 'MCP Agent'
+                        }
+                      })}\n\n`
+                    ));
+                  }
+                }
+              } catch (parseErr) {
+                // Not JSON, skip
+              }
+            }
           }
 
           controller.enqueue(encoder.encode('data: [DONE]\n\n'));
         } catch (error) {
-          console.error('Streaming error:', error);
+          console.error('Stream relay error:', error);
           controller.error(error);
         } finally {
           controller.close();
@@ -135,8 +149,8 @@ Be concise, professional, and data-focused in your responses.`;
   } catch (error) {
     console.error('AI Chat API Error:', error);
     return NextResponse.json(
-      { 
-        error: 'Internal server error', 
+      {
+        error: 'Internal server error',
         details: error.message,
         message: 'An unexpected error occurred. Please try again.'
       },
