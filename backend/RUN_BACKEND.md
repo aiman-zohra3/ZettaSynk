@@ -1,0 +1,1 @@
+cd /Users/abdulraheem/Desktop/University/FYP/zettasynk/zettasynk/backend && /Users/abdulraheem/Desktop/University/FYP/zettasynk/zettasynk/backend/venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8000

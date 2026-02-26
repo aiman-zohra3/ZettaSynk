@@ -1,582 +1,723 @@
 'use client';
 
-import { useState } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Button } from '@/components/ui/button';
-import { Users, UserPlus, Phone, Mail, Plus, Search, Filter, DollarSign, Target, TrendingUp, Activity, Calendar, MessageSquare } from 'lucide-react';
-import { Input } from '@/components/ui/input';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
+import { useState, useEffect, useCallback } from 'react';
+import {
+  Users, Target, DollarSign, TrendingUp, Search,
+  ChevronLeft, ChevronRight, Building2, Mail, Phone,
+  Globe, MapPin, RefreshCw, Filter, Loader2, Columns3,
+  Star, Clock, Eye, MoreHorizontal, User
+} from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 
-// Mock CRM data
-const crmKPIs = [
-  {
-    title: "Total Customers",
-    value: "1,247",
-    change: "+18",
-    trend: "up",
-    icon: Users,
-    color: "text-blue-600"
-  },
-  {
-    title: "Active Deals",
-    value: "89",
-    change: "+12",
-    trend: "up",
-    icon: Target,
-    color: "text-green-600"
-  },
-  {
-    title: "Pipeline Value",
-    value: "$2.4M",
-    change: "+25%",
-    trend: "up",
-    icon: DollarSign,
-    color: "text-purple-600"
-  },
-  {
-    title: "Conversion Rate",
-    value: "24.8%",
-    change: "+3.2%",
-    trend: "up",
-    icon: TrendingUp,
-    color: "text-orange-600"
-  }
-];
+const STAGE_COLORS = {
+  'New': { bg: 'bg-blue-100', text: 'text-blue-700', border: 'border-blue-200', chart: '#3B82F6' },
+  'Qualified': { bg: 'bg-purple-100', text: 'text-purple-700', border: 'border-purple-200', chart: '#8B5CF6' },
+  'Proposition': { bg: 'bg-amber-100', text: 'text-amber-700', border: 'border-amber-200', chart: '#F59E0B' },
+  'Won': { bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-200', chart: '#10B981' },
+};
 
-const customers = [
-  {
-    id: "CUS-001",
-    name: "Acme Corporation",
-    contact: "John Smith",
-    email: "john.smith@acme.com",
-    phone: "+1-555-0123",
-    industry: "Technology",
-    size: "Enterprise",
-    value: 125000,
-    status: "Active",
-    lastContact: "2024-01-20",
-    deals: 3,
-    source: "Website"
-  },
-  {
-    id: "CUS-002",
-    name: "Global Solutions Inc",
-    contact: "Sarah Wilson",
-    email: "sarah.wilson@globalsolutions.com",
-    phone: "+1-555-0456",
-    industry: "Finance",
-    size: "Mid-Market",
-    value: 89000,
-    status: "Prospect",
-    lastContact: "2024-01-18",
-    deals: 1,
-    source: "Referral"
-  },
-  {
-    id: "CUS-003",
-    name: "Tech Innovations LLC",
-    contact: "Michael Chen",
-    email: "michael.chen@techinnovations.com",
-    phone: "+1-555-0789",
-    industry: "Software",
-    size: "SMB",
-    value: 45000,
-    status: "Active",
-    lastContact: "2024-01-22",
-    deals: 2,
-    source: "LinkedIn"
-  },
-  {
-    id: "CUS-004",
-    name: "Manufacturing Plus",
-    contact: "Emily Rodriguez",
-    email: "emily.rodriguez@mfgplus.com",
-    phone: "+1-555-0321",
-    industry: "Manufacturing",
-    size: "Enterprise",
-    value: 220000,
-    status: "Negotiation",
-    lastContact: "2024-01-21",
-    deals: 1,
-    source: "Trade Show"
-  },
-  {
-    id: "CUS-005",
-    name: "Retail Dynamics",
-    contact: "David Brown",
-    email: "david.brown@retaildynamics.com",
-    phone: "+1-555-0654",
-    industry: "Retail",
-    size: "Mid-Market",
-    value: 67000,
-    status: "Active",
-    lastContact: "2024-01-19",
-    deals: 4,
-    source: "Cold Call"
-  }
-];
+const DEFAULT_STAGE_COLOR = { bg: 'bg-gray-100', text: 'text-gray-700', border: 'border-gray-200', chart: '#6B7280' };
 
-const deals = [
-  {
-    id: "DEAL-001",
-    title: "Enterprise Software License",
-    customer: "Acme Corporation",
-    value: 125000,
-    stage: "Proposal",
-    probability: 75,
-    expectedClose: "2024-02-15",
-    owner: "Alice Johnson",
-    source: "Website"
-  },
-  {
-    id: "DEAL-002",
-    title: "Financial Analytics Platform",
-    customer: "Global Solutions Inc",
-    value: 89000,
-    stage: "Discovery",
-    probability: 35,
-    expectedClose: "2024-03-01",
-    owner: "Bob Smith",
-    source: "Referral"
-  },
-  {
-    id: "DEAL-003",
-    title: "Custom Development Project",
-    customer: "Tech Innovations LLC",
-    value: 45000,
-    stage: "Negotiation",
-    probability: 85,
-    expectedClose: "2024-01-30",
-    owner: "Carol Davis",
-    source: "LinkedIn"
-  },
-  {
-    id: "DEAL-004",
-    title: "Manufacturing ERP System",
-    customer: "Manufacturing Plus",
-    value: 220000,
-    stage: "Proposal",
-    probability: 65,
-    expectedClose: "2024-02-28",
-    owner: "Dave Wilson",
-    source: "Trade Show"
-  }
-];
-
-const pipelineData = [
-  { stage: 'Lead', count: 45, value: 450000 },
-  { stage: 'Qualified', count: 32, value: 780000 },
-  { stage: 'Discovery', count: 18, value: 920000 },
-  { stage: 'Proposal', count: 12, value: 1200000 },
-  { stage: 'Negotiation', count: 8, value: 850000 },
-  { stage: 'Closed Won', count: 15, value: 1150000 }
-];
-
-const industryData = [
-  { name: 'Technology', count: 45, percentage: 36, color: '#8884d8' },
-  { name: 'Finance', count: 32, percentage: 26, color: '#82ca9d' },
-  { name: 'Manufacturing', count: 28, percentage: 22, color: '#ffc658' },
-  { name: 'Retail', count: 20, percentage: 16, color: '#ff7300' }
-];
-
-const salesData = [
-  { month: 'Jan', leads: 120, conversions: 25, revenue: 350000 },
-  { month: 'Feb', leads: 135, conversions: 32, revenue: 420000 },
-  { month: 'Mar', leads: 145, conversions: 28, revenue: 380000 },
-  { month: 'Apr', leads: 160, conversions: 35, revenue: 480000 },
-  { month: 'May', leads: 155, conversions: 38, revenue: 520000 },
-  { month: 'Jun', leads: 170, conversions: 42, revenue: 580000 }
-];
-
-const recentActivities = [
-  {
-    type: "Call",
-    description: "Follow-up call with Acme Corporation",
-    customer: "Acme Corporation",
-    date: "2024-01-22",
-    owner: "Alice Johnson"
-  },
-  {
-    type: "Email",
-    description: "Proposal sent to Manufacturing Plus",
-    customer: "Manufacturing Plus",
-    date: "2024-01-21",
-    owner: "Dave Wilson"
-  },
-  {
-    type: "Meeting",
-    description: "Discovery meeting with Global Solutions",
-    customer: "Global Solutions Inc",
-    date: "2024-01-20",
-    owner: "Bob Smith"
-  },
-  {
-    type: "Demo",
-    description: "Product demo for Tech Innovations",
-    customer: "Tech Innovations LLC",
-    date: "2024-01-19",
-    owner: "Carol Davis"
-  }
-];
-
-export default function CRMDashboard() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedIndustry, setSelectedIndustry] = useState('All');
-  const [selectedStatus, setSelectedStatus] = useState('All');
-  const [activeTab, setActiveTab] = useState('customers');
-
-  const industries = ['All', ...new Set(customers.map(customer => customer.industry))];
-  const statuses = ['All', ...new Set(customers.map(customer => customer.status))];
-  
-  const filteredCustomers = customers.filter(customer => {
-    const matchesSearch = customer.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         customer.contact.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         customer.email.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesIndustry = selectedIndustry === 'All' || customer.industry === selectedIndustry;
-    const matchesStatus = selectedStatus === 'All' || customer.status === selectedStatus;
-    return matchesSearch && matchesIndustry && matchesStatus;
-  });
-
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case 'Active':
-        return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Active</Badge>;
-      case 'Prospect':
-        return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">Prospect</Badge>;
-      case 'Negotiation':
-        return <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">Negotiation</Badge>;
-      case 'Inactive':
-        return <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-100">Inactive</Badge>;
-      default:
-        return <Badge variant="secondary">{status}</Badge>;
-    }
-  };
-
-  const getStageBadge = (stage) => {
-    const colors = {
-      'Lead': 'bg-gray-100 text-gray-800',
-      'Qualified': 'bg-blue-100 text-blue-800',
-      'Discovery': 'bg-purple-100 text-purple-800',
-      'Proposal': 'bg-yellow-100 text-yellow-800',
-      'Negotiation': 'bg-orange-100 text-orange-800',
-      'Closed Won': 'bg-green-100 text-green-800'
-    };
-    return <Badge className={`${colors[stage]} hover:${colors[stage]}`}>{stage}</Badge>;
-  };
-
+function StageBadge({ name }) {
+  const colors = STAGE_COLORS[name] || DEFAULT_STAGE_COLOR;
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors.bg} ${colors.text} ${colors.border} border`}>
+      {name}
+    </span>
+  );
+}
+
+function StatCard({ title, value, icon: Icon, subtitle, color = 'blue' }) {
+  const colorClasses = {
+    blue: 'from-blue-500 to-blue-600',
+    purple: 'from-purple-500 to-purple-600',
+    green: 'from-green-500 to-green-600',
+    amber: 'from-amber-500 to-amber-600',
+  };
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 p-6 hover:shadow-md transition-shadow">
+      <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Customer Relationship Management</h1>
-          <p className="text-muted-foreground">
-            Manage customer relationships, sales pipeline, and revenue opportunities
-          </p>
+          <p className="text-sm font-medium text-gray-500">{title}</p>
+          <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
+          {subtitle && <p className="text-xs text-gray-400 mt-1">{subtitle}</p>}
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline">
-            <Calendar className="h-4 w-4 mr-2" />
-            Schedule Call
-          </Button>
-          <Button>
-            <Plus className="h-4 w-4 mr-2" />
-            Add Customer
-          </Button>
+        <div className={`w-12 h-12 rounded-lg bg-gradient-to-br ${colorClasses[color]} flex items-center justify-center`}>
+          <Icon className="w-6 h-6 text-white" />
         </div>
       </div>
+    </div>
+  );
+}
 
-      {/* KPI Cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {crmKPIs.map((kpi, index) => (
-          <Card key={index}>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">{kpi.title}</CardTitle>
-              <kpi.icon className={`h-4 w-4 ${kpi.color}`} />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{kpi.value}</div>
-              <p className={`text-xs ${kpi.trend === 'up' ? 'text-green-600' : 'text-red-600'}`}>
-                {kpi.change} from last month
-              </p>
-            </CardContent>
-          </Card>
+function LoadingSpinner({ text = 'Loading...' }) {
+  return (
+    <div className="flex items-center justify-center py-12">
+      <Loader2 className="w-6 h-6 animate-spin text-blue-500 mr-2" />
+      <span className="text-gray-500">{text}</span>
+    </div>
+  );
+}
+
+export default function CRMDashboard() {
+  const [activeTab, setActiveTab] = useState('overview');
+  const [stats, setStats] = useState(null);
+  const [stages, setStages] = useState([]);
+  const [leads, setLeads] = useState([]);
+  const [contacts, setContacts] = useState([]);
+  const [loading, setLoading] = useState({ stats: true, stages: true, leads: true, contacts: true, pipeline: true });
+  const [error, setError] = useState({});
+
+  // Leads state
+  const [leadSearch, setLeadSearch] = useState('');
+  const [leadStageFilter, setLeadStageFilter] = useState('');
+  const [leadOffset, setLeadOffset] = useState(0);
+  const [leadTotal, setLeadTotal] = useState(0);
+  const LEAD_LIMIT = 20;
+
+  // Contacts state
+  const [contactSearch, setContactSearch] = useState('');
+  const [contactOffset, setContactOffset] = useState(0);
+  const [contactTotal, setContactTotal] = useState(0);
+  const CONTACT_LIMIT = 20;
+
+  // Pipeline state
+  const [pipelineColumns, setPipelineColumns] = useState([]);
+
+  const fetchData = useCallback(async (endpoint, params = {}) => {
+    const query = new URLSearchParams({ endpoint, ...params });
+    const res = await fetch(`/api/crm?${query}`);
+    if (!res.ok) throw new Error(`Failed to fetch ${endpoint}`);
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || 'Unknown error');
+    return data;
+  }, []);
+
+  // Fetch stats
+  const fetchStats = useCallback(async () => {
+    setLoading(prev => ({ ...prev, stats: true }));
+    try {
+      const data = await fetchData('stats');
+      setStats(data.data);
+      setError(prev => ({ ...prev, stats: null }));
+    } catch (e) {
+      setError(prev => ({ ...prev, stats: e.message }));
+    } finally {
+      setLoading(prev => ({ ...prev, stats: false }));
+    }
+  }, [fetchData]);
+
+  // Fetch stages
+  const fetchStages = useCallback(async () => {
+    setLoading(prev => ({ ...prev, stages: true }));
+    try {
+      const data = await fetchData('stages');
+      setStages(data.data);
+      setError(prev => ({ ...prev, stages: null }));
+    } catch (e) {
+      setError(prev => ({ ...prev, stages: e.message }));
+    } finally {
+      setLoading(prev => ({ ...prev, stages: false }));
+    }
+  }, [fetchData]);
+
+  // Fetch leads
+  const fetchLeads = useCallback(async () => {
+    setLoading(prev => ({ ...prev, leads: true }));
+    try {
+      const params = { offset: leadOffset, limit: LEAD_LIMIT };
+      if (leadSearch) params.search = leadSearch;
+      if (leadStageFilter) params.stage_id = leadStageFilter;
+      const data = await fetchData('leads', params);
+      setLeads(data.data);
+      setLeadTotal(data.total);
+      setError(prev => ({ ...prev, leads: null }));
+    } catch (e) {
+      setError(prev => ({ ...prev, leads: e.message }));
+    } finally {
+      setLoading(prev => ({ ...prev, leads: false }));
+    }
+  }, [fetchData, leadSearch, leadStageFilter, leadOffset]);
+
+  // Fetch contacts
+  const fetchContacts = useCallback(async () => {
+    setLoading(prev => ({ ...prev, contacts: true }));
+    try {
+      const params = { offset: contactOffset, limit: CONTACT_LIMIT };
+      if (contactSearch) params.search = contactSearch;
+      const data = await fetchData('contacts', params);
+      setContacts(data.data);
+      setContactTotal(data.total);
+      setError(prev => ({ ...prev, contacts: null }));
+    } catch (e) {
+      setError(prev => ({ ...prev, contacts: e.message }));
+    } finally {
+      setLoading(prev => ({ ...prev, contacts: false }));
+    }
+  }, [fetchData, contactSearch, contactOffset]);
+
+  // Fetch pipeline
+  const fetchPipeline = useCallback(async () => {
+    setLoading(prev => ({ ...prev, pipeline: true }));
+    try {
+      const data = await fetchData('pipeline', { limit_per_stage: 30 });
+      setPipelineColumns(data.data);
+      setError(prev => ({ ...prev, pipeline: null }));
+    } catch (e) {
+      setError(prev => ({ ...prev, pipeline: e.message }));
+    } finally {
+      setLoading(prev => ({ ...prev, pipeline: false }));
+    }
+  }, [fetchData]);
+
+  // Initial load
+  useEffect(() => {
+    fetchStats();
+    fetchStages();
+  }, [fetchStats, fetchStages]);
+
+  // Fetch leads when tab or filters change
+  useEffect(() => {
+    if (activeTab === 'leads' || activeTab === 'overview') {
+      fetchLeads();
+    }
+  }, [activeTab, fetchLeads]);
+
+  // Fetch contacts when tab changes
+  useEffect(() => {
+    if (activeTab === 'contacts') {
+      fetchContacts();
+    }
+  }, [activeTab, fetchContacts]);
+
+  // Fetch pipeline when tab changes
+  useEffect(() => {
+    if (activeTab === 'pipeline') {
+      fetchPipeline();
+    }
+  }, [activeTab, fetchPipeline]);
+
+  // Reset pagination on search/filter change
+  useEffect(() => { setLeadOffset(0); }, [leadSearch, leadStageFilter]);
+  useEffect(() => { setContactOffset(0); }, [contactSearch]);
+
+  const formatCurrency = (val) => {
+    if (val >= 1000000) return `$${(val / 1000000).toFixed(1)}M`;
+    if (val >= 1000) return `$${(val / 1000).toFixed(1)}K`;
+    return `$${val?.toFixed(0) || 0}`;
+  };
+
+  const tabs = [
+    { id: 'overview', label: 'Overview', icon: TrendingUp },
+    { id: 'pipeline', label: 'Pipeline', icon: Columns3 },
+    { id: 'leads', label: 'Leads', icon: Target },
+    { id: 'contacts', label: 'Contacts', icon: Users },
+  ];
+
+  const pipelineChartData = stats?.pipeline?.map(p => ({
+    name: p.name,
+    leads: p.count,
+    revenue: p.revenue,
+    fill: (STAGE_COLORS[p.name] || DEFAULT_STAGE_COLOR).chart
+  })) || [];
+
+  return (
+    <div className="p-2 space-y-6 max-w-8xl mx-auto">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">CRM Dashboard</h1>
+          <p className="text-sm text-gray-500 mt-1">Real-time data from Odoo CRM</p>
+        </div>
+        <button
+          onClick={() => { fetchStats(); fetchStages(); if (activeTab === 'leads') fetchLeads(); if (activeTab === 'contacts') fetchContacts(); if (activeTab === 'pipeline') fetchPipeline(); }}
+          className="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors text-sm"
+        >
+          <RefreshCw className="w-4 h-4" />
+          Refresh
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex border-b border-gray-200">
+        {tabs.map(tab => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === tab.id
+                ? 'border-blue-500 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+            }`}
+          >
+            <tab.icon className="w-4 h-4" />
+            {tab.label}
+          </button>
         ))}
       </div>
 
-      {/* Charts Section */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Sales Pipeline</CardTitle>
-            <CardDescription>Deals by stage and value</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={pipelineData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="stage" />
-                <YAxis />
-                <Tooltip formatter={(value, name) => 
-                  name === 'value' ? [`$${value.toLocaleString()}`, 'Value'] : [value, 'Count']
-                } />
-                <Bar dataKey="count" fill="#8884d8" name="Count" />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Industry Distribution</CardTitle>
-            <CardDescription>Customers by industry sector</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <PieChart>
-                <Pie
-                  data={industryData}
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={80}
-                  fill="#8884d8"
-                  dataKey="count"
-                  label={({ name, percentage }) => `${name} ${percentage}%`}
-                >
-                  {industryData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Sales Performance */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Sales Performance</CardTitle>
-          <CardDescription>Monthly lead generation and conversion trends</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={salesData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="month" />
-              <YAxis />
-              <Tooltip />
-              <Line type="monotone" dataKey="leads" stroke="#8884d8" strokeWidth={2} name="Leads" />
-              <Line type="monotone" dataKey="conversions" stroke="#82ca9d" strokeWidth={2} name="Conversions" />
-            </LineChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
-
-      {/* Recent Activities */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Activity className="h-5 w-5" />
-            Recent Activities
-          </CardTitle>
-          <CardDescription>Latest customer interactions and updates</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            {recentActivities.map((activity, index) => (
-              <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
-                <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                    activity.type === 'Call' ? 'bg-blue-100' :
-                    activity.type === 'Email' ? 'bg-green-100' :
-                    activity.type === 'Meeting' ? 'bg-purple-100' : 'bg-orange-100'
-                  }`}>
-                    {activity.type === 'Call' && <Phone className="h-4 w-4" />}
-                    {activity.type === 'Email' && <Mail className="h-4 w-4" />}
-                    {activity.type === 'Meeting' && <Users className="h-4 w-4" />}
-                    {activity.type === 'Demo' && <Target className="h-4 w-4" />}
-                  </div>
-                  <div>
-                    <p className="font-medium">{activity.description}</p>
-                    <p className="text-sm text-muted-foreground">{activity.customer} • {activity.owner}</p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm text-muted-foreground">{new Date(activity.date).toLocaleDateString()}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Customers & Deals Tabs */}
-      <Card>
-        <CardHeader>
-          <div className="flex justify-between items-center">
-            <div className="flex gap-4">
-              <button
-                onClick={() => setActiveTab('customers')}
-                className={`px-4 py-2 rounded-md ${activeTab === 'customers' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-              >
-                Customers
-              </button>
-              <button
-                onClick={() => setActiveTab('deals')}
-                className={`px-4 py-2 rounded-md ${activeTab === 'deals' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-              >
-                Active Deals
-              </button>
-            </div>
-          </div>
-          
-          {/* Filters */}
-          <div className="flex gap-4 mt-4">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-8"
+      {/* Tab Content */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          {/* KPI Cards */}
+          {loading.stats ? (
+            <LoadingSpinner text="Loading statistics..." />
+          ) : error.stats ? (
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm">{error.stats}</div>
+          ) : stats && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <StatCard title="Total Contacts" value={stats.total_contacts} icon={Users} color="blue" />
+              <StatCard title="Total Leads" value={stats.total_leads} icon={Target} color="purple" />
+              <StatCard title="Pipeline Value" value={formatCurrency(stats.total_pipeline_value)} icon={DollarSign} color="green" />
+              <StatCard
+                title="Conversion Rate"
+                value={`${stats.conversion_rate}%`}
+                icon={TrendingUp}
+                color="amber"
+                subtitle={`${stats.won_count} won deals`}
               />
             </div>
-            {activeTab === 'customers' && (
+          )}
+
+          {/* Pipeline Charts */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Leads by Stage */}
+            <div className="bg-white rounded-xl border border-gray-200 p-6">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Leads by Stage</h3>
+              {loading.stats ? <LoadingSpinner /> : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <BarChart data={pipelineChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                    <YAxis tick={{ fontSize: 12 }} />
+                    <Tooltip
+                      contentStyle={{ borderRadius: '8px', border: '1px solid #e5e7eb' }}
+                      formatter={(value) => [value, 'Leads']}
+                    />
+                    <Bar dataKey="leads" radius={[6, 6, 0, 0]}>
+                      {pipelineChartData.map((entry, i) => (
+                        <Cell key={i} fill={entry.fill} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            {/* Revenue by Stage */}
+            <div className="bg-white rounded-xl border border-gray-200 p-6">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Revenue by Stage</h3>
+              {loading.stats ? <LoadingSpinner /> : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <BarChart data={pipelineChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                    <YAxis tick={{ fontSize: 12 }} tickFormatter={v => formatCurrency(v)} />
+                    <Tooltip
+                      contentStyle={{ borderRadius: '8px', border: '1px solid #e5e7eb' }}
+                      formatter={(value) => [formatCurrency(value), 'Revenue']}
+                    />
+                    <Bar dataKey="revenue" radius={[6, 6, 0, 0]}>
+                      {pipelineChartData.map((entry, i) => (
+                        <Cell key={i} fill={entry.fill} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          {/* Pipeline Summary Table */}
+          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+            <div className="p-6 border-b border-gray-200">
+              <h3 className="text-lg font-semibold text-gray-900">Pipeline Summary</h3>
+            </div>
+            {loading.stages ? <LoadingSpinner /> : (
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stage</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Leads</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Revenue</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">% of Pipeline</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {stages.map(stage => {
+                      const totalLeads = stages.reduce((sum, s) => sum + (s.lead_count || 0), 0);
+                      const pct = totalLeads > 0 ? ((stage.lead_count / totalLeads) * 100).toFixed(1) : 0;
+                      return (
+                        <tr key={stage.id} className="hover:bg-gray-50">
+                          <td className="px-6 py-4"><StageBadge name={stage.name} /></td>
+                          <td className="px-6 py-4 text-sm font-medium text-gray-900">{stage.lead_count}</td>
+                          <td className="px-6 py-4 text-sm text-gray-900">{formatCurrency(stage.total_revenue || 0)}</td>
+                          <td className="px-6 py-4">
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 bg-gray-200 rounded-full h-2 max-w-[120px]">
+                                <div
+                                  className="h-2 rounded-full"
+                                  style={{
+                                    width: `${pct}%`,
+                                    backgroundColor: (STAGE_COLORS[stage.name] || DEFAULT_STAGE_COLOR).chart
+                                  }}
+                                />
+                              </div>
+                              <span className="text-xs text-gray-500">{pct}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Pipeline Kanban View */}
+      {activeTab === 'pipeline' && (
+        <div className="space-y-4">
+          {loading.pipeline ? (
+            <LoadingSpinner text="Loading pipeline..." />
+          ) : error.pipeline ? (
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm">{error.pipeline}</div>
+          ) : (
+            <div className="flex gap-4 overflow-x-auto pb-4" style={{ minHeight: 'calc(100vh - 260px)' }}>
+              {pipelineColumns.map(column => {
+                const stageColor = STAGE_COLORS[column.name] || DEFAULT_STAGE_COLOR;
+                const formatRevenue = (val) => {
+                  if (!val) return '0 Rs.';
+                  if (val >= 1000) return `${(val / 1000).toFixed(0)}k Rs.`;
+                  return `${val.toLocaleString()} Rs.`;
+                };
+                return (
+                  <div key={column.id} className="flex-shrink-0 w-[300px] flex flex-col bg-gray-50 rounded-xl">
+                    {/* Column Header */}
+                    <div className="p-3 border-b border-gray-200">
+                      <div className="flex items-center justify-between mb-2">
+                        <h3 className="font-semibold text-gray-800 text-sm">{column.name}</h3>
+                        <span className="text-xs text-gray-500 font-medium">{formatRevenue(column.total_revenue)}</span>
+                      </div>
+                      {/* Stage progress bar */}
+                      <div className="w-full bg-gray-200 rounded-full h-1.5">
+                        <div
+                          className="h-1.5 rounded-full transition-all"
+                          style={{
+                            width: `${Math.min(100, (column.leads.length / Math.max(column.lead_count, 1)) * 100)}%`,
+                            backgroundColor: stageColor.chart
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Lead Cards */}
+                    <div className="flex-1 overflow-y-auto p-2 space-y-2" style={{ maxHeight: 'calc(100vh - 340px)' }}>
+                      {column.leads.length === 0 ? (
+                        <div className="text-center text-gray-400 text-sm py-8">No leads</div>
+                      ) : (
+                        column.leads.map(lead => (
+                          <div
+                            key={lead.id}
+                            className="bg-white rounded-lg border border-gray-200 p-3 hover:shadow-md hover:border-gray-300 transition-all cursor-pointer group"
+                          >
+                            {/* Lead Title */}
+                            <div className="flex items-start justify-between mb-1.5">
+                              <h4 className="font-semibold text-gray-900 text-sm leading-tight">{lead.name}</h4>
+                            </div>
+
+                            {/* Revenue (if any) */}
+                            {lead.expected_revenue > 0 && (
+                              <p className="text-xs text-gray-500 mb-1.5">
+                                {Number(lead.expected_revenue).toLocaleString()} Rs.
+                              </p>
+                            )}
+
+                            {/* Contact Name */}
+                            {lead.contact_name && (
+                              <p className="text-xs text-gray-600 mb-2">{lead.contact_name}</p>
+                            )}
+
+                            {/* Bottom row: stars, icons, avatar */}
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1">
+                                {/* Priority stars */}
+                                <div className="flex">
+                                  {[1, 2, 3].map(i => (
+                                    <Star key={i} className="w-3 h-3 text-gray-300" />
+                                  ))}
+                                </div>
+                                {/* Activity icon */}
+                                <Clock className="w-3.5 h-3.5 text-gray-400 ml-1" />
+                              </div>
+                              {/* Assignee avatar */}
+                              <div className="w-6 h-6 rounded-full bg-teal-600 flex items-center justify-center">
+                                <span className="text-[10px] font-bold text-white">
+                                  {lead.user_id && Array.isArray(lead.user_id) ? lead.user_id[1]?.charAt(0)?.toUpperCase() : 'A'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        ))
+                      )}
+
+                      {/* Show more indicator */}
+                      {column.lead_count > column.leads.length && (
+                        <div className="text-center py-2">
+                          <span className="text-xs text-gray-400">
+                            +{column.lead_count - column.leads.length} more leads
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'leads' && (
+        <div className="space-y-4">
+          {/* Filters */}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Search leads by name, contact, or company..."
+                value={leadSearch}
+                onChange={e => setLeadSearch(e.target.value)}
+                className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              />
+            </div>
+            <div className="relative">
+              <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <select
+                value={leadStageFilter}
+                onChange={e => setLeadStageFilter(e.target.value)}
+                className="pl-10 pr-8 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none cursor-pointer"
+              >
+                <option value="">All Stages</option>
+                {stages.map(s => (
+                  <option key={s.id} value={s.id}>{s.name} ({s.lead_count})</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Leads Table */}
+          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+            {loading.leads ? <LoadingSpinner text="Loading leads..." /> : error.leads ? (
+              <div className="p-4 text-red-600 text-sm">{error.leads}</div>
+            ) : (
               <>
-                <select
-                  value={selectedIndustry}
-                  onChange={(e) => setSelectedIndustry(e.target.value)}
-                  className="px-3 py-2 border rounded-md"
-                >
-                  {industries.map(industry => (
-                    <option key={industry} value={industry}>{industry}</option>
-                  ))}
-                </select>
-                <select
-                  value={selectedStatus}
-                  onChange={(e) => setSelectedStatus(e.target.value)}
-                  className="px-3 py-2 border rounded-md"
-                >
-                  {statuses.map(status => (
-                    <option key={status} value={status}>{status}</option>
-                  ))}
-                </select>
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Lead</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Contact</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Company</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Email</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stage</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Revenue</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Probability</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                      {leads.length === 0 ? (
+                        <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500 text-sm">No leads found</td></tr>
+                      ) : leads.map(lead => (
+                        <tr key={lead.id} className="hover:bg-gray-50 transition-colors">
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-gray-900 text-sm">{lead.name}</div>
+                            <div className="text-xs text-gray-400">{lead.create_date ? new Date(lead.create_date).toLocaleDateString() : ''}</div>
+                          </td>
+                          <td className="px-4 py-3 text-sm text-gray-600">{lead.contact_name || '-'}</td>
+                          <td className="px-4 py-3 text-sm text-gray-600">{lead.partner_name || '-'}</td>
+                          <td className="px-4 py-3 text-sm">
+                            {lead.email_from ? (
+                              <a href={`mailto:${lead.email_from}`} className="text-blue-600 hover:underline flex items-center gap-1">
+                                <Mail className="w-3 h-3" />{lead.email_from}
+                              </a>
+                            ) : '-'}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-gray-600">
+                            {lead.phone ? (
+                              <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{lead.phone}</span>
+                            ) : '-'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StageBadge name={Array.isArray(lead.stage_id) ? lead.stage_id[1] : lead.stage_id || 'Unknown'} />
+                          </td>
+                          <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                            {lead.expected_revenue ? formatCurrency(lead.expected_revenue) : '-'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 bg-gray-200 rounded-full h-1.5 max-w-[60px]">
+                                <div
+                                  className="h-1.5 rounded-full bg-blue-500"
+                                  style={{ width: `${lead.probability || 0}%` }}
+                                />
+                              </div>
+                              <span className="text-xs text-gray-500">{lead.probability || 0}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {/* Pagination */}
+                <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 bg-gray-50">
+                  <span className="text-sm text-gray-500">
+                    Showing {leadOffset + 1}-{Math.min(leadOffset + LEAD_LIMIT, leadTotal)} of {leadTotal} leads
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      disabled={leadOffset === 0}
+                      onClick={() => setLeadOffset(Math.max(0, leadOffset - LEAD_LIMIT))}
+                      className="p-2 rounded-lg border border-gray-300 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      disabled={leadOffset + LEAD_LIMIT >= leadTotal}
+                      onClick={() => setLeadOffset(leadOffset + LEAD_LIMIT)}
+                      className="p-2 rounded-lg border border-gray-300 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
               </>
             )}
           </div>
-        </CardHeader>
-        <CardContent>
-          {activeTab === 'customers' ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Contact</TableHead>
-                  <TableHead>Industry</TableHead>
-                  <TableHead>Size</TableHead>
-                  <TableHead>Value</TableHead>
-                  <TableHead>Deals</TableHead>
-                  <TableHead>Last Contact</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredCustomers.map((customer) => (
-                  <TableRow key={customer.id}>
-                    <TableCell>
-                      <div>
-                        <div className="font-medium">{customer.name}</div>
-                        <div className="text-sm text-muted-foreground">{customer.id}</div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div>
-                        <div className="font-medium">{customer.contact}</div>
-                        <div className="text-sm text-muted-foreground">{customer.email}</div>
-                        <div className="text-sm text-muted-foreground">{customer.phone}</div>
-                      </div>
-                    </TableCell>
-                    <TableCell>{customer.industry}</TableCell>
-                    <TableCell>{customer.size}</TableCell>
-                    <TableCell>${customer.value.toLocaleString()}</TableCell>
-                    <TableCell className="text-center">{customer.deals}</TableCell>
-                    <TableCell>{new Date(customer.lastContact).toLocaleDateString()}</TableCell>
-                    <TableCell>{getStatusBadge(customer.status)}</TableCell>
-                    <TableCell>
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="outline">
-                          <Phone className="h-3 w-3" />
-                        </Button>
-                        <Button size="sm" variant="outline">
-                          <Mail className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Deal</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Value</TableHead>
-                  <TableHead>Stage</TableHead>
-                  <TableHead>Probability</TableHead>
-                  <TableHead>Expected Close</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {deals.map((deal) => (
-                  <TableRow key={deal.id}>
-                    <TableCell>
-                      <div>
-                        <div className="font-medium">{deal.title}</div>
-                        <div className="text-sm text-muted-foreground">{deal.id}</div>
-                      </div>
-                    </TableCell>
-                    <TableCell>{deal.customer}</TableCell>
-                    <TableCell>${deal.value.toLocaleString()}</TableCell>
-                    <TableCell>{getStageBadge(deal.stage)}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <div className="w-full bg-gray-200 rounded-full h-2">
-                          <div 
-                            className="bg-blue-600 h-2 rounded-full" 
-                            style={{ width: `${deal.probability}%` }}
-                          ></div>
-                        </div>
-                        <span className="text-sm">{deal.probability}%</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>{new Date(deal.expectedClose).toLocaleDateString()}</TableCell>
-                    <TableCell>{deal.owner}</TableCell>
-                    <TableCell>
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="outline">
-                          View
-                        </Button>
-                        <Button size="sm" variant="outline">
-                          Edit
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+        </div>
+      )}
+
+      {activeTab === 'contacts' && (
+        <div className="space-y-4">
+          {/* Search */}
+          <div className="relative max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search contacts by name or email..."
+              value={contactSearch}
+              onChange={e => setContactSearch(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+
+          {/* Contacts Table */}
+          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+            {loading.contacts ? <LoadingSpinner text="Loading contacts..." /> : error.contacts ? (
+              <div className="p-4 text-red-600 text-sm">{error.contacts}</div>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Email</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Job Position</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Location</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Website</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                      {contacts.length === 0 ? (
+                        <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-500 text-sm">No contacts found</td></tr>
+                      ) : contacts.map(contact => {
+                        const location = [contact.city, contact.state_id && Array.isArray(contact.state_id) ? contact.state_id[1] : null, contact.country_id && Array.isArray(contact.country_id) ? contact.country_id[1] : null].filter(Boolean).join(', ');
+                        return (
+                          <tr key={contact.id} className="hover:bg-gray-50 transition-colors">
+                            <td className="px-4 py-3">
+                              <div className="flex items-center gap-3">
+                                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white ${contact.is_company ? 'bg-blue-500' : 'bg-purple-500'}`}>
+                                  {contact.name?.charAt(0)?.toUpperCase() || '?'}
+                                </div>
+                                <span className="font-medium text-gray-900 text-sm">{contact.name}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-sm">
+                              {contact.email ? (
+                                <a href={`mailto:${contact.email}`} className="text-blue-600 hover:underline flex items-center gap-1">
+                                  <Mail className="w-3 h-3" />{contact.email}
+                                </a>
+                              ) : '-'}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-gray-600">{contact.function || '-'}</td>
+                            <td className="px-4 py-3 text-sm text-gray-600">
+                              {contact.phone ? (
+                                <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{contact.phone}</span>
+                              ) : '-'}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-gray-600">
+                              {location ? (
+                                <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{location}</span>
+                              ) : '-'}
+                            </td>
+                            <td className="px-4 py-3 text-sm">
+                              {contact.website ? (
+                                <a href={contact.website.startsWith('http') ? contact.website : `https://${contact.website}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline flex items-center gap-1">
+                                  <Globe className="w-3 h-3" />{contact.website}
+                                </a>
+                              ) : '-'}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${contact.is_company ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>
+                                {contact.is_company ? (
+                                  <><Building2 className="w-3 h-3 mr-1" />Company</>
+                                ) : (
+                                  <><Users className="w-3 h-3 mr-1" />Individual</>
+                                )}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {/* Pagination */}
+                <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 bg-gray-50">
+                  <span className="text-sm text-gray-500">
+                    Showing {contactOffset + 1}-{Math.min(contactOffset + CONTACT_LIMIT, contactTotal)} of {contactTotal} contacts
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      disabled={contactOffset === 0}
+                      onClick={() => setContactOffset(Math.max(0, contactOffset - CONTACT_LIMIT))}
+                      className="p-2 rounded-lg border border-gray-300 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      disabled={contactOffset + CONTACT_LIMIT >= contactTotal}
+                      onClick={() => setContactOffset(contactOffset + CONTACT_LIMIT)}
+                      className="p-2 rounded-lg border border-gray-300 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

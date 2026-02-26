@@ -203,9 +203,9 @@ export function ChatInterface() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-2">
         {aiInsights.map((insight, index) => (
           <Card key={index}>
-            <CardHeader className="pb-2 ">
+            <CardHeader className="pb-1 ">
               <div className="flex items-center justify-between">
-                <Brain className="h-5 w-5 text-primary" />
+                <Brain className="h-4 w-4 text-primary" />
                 <Badge variant="secondary">{insight.confidence}% confidence</Badge>
               </div>
               <CardTitle className="text-sm">{insight.title}</CardTitle>
@@ -220,7 +220,7 @@ export function ChatInterface() {
       <div className="grid gap-6 lg:grid-cols-4">
         {/* Chat Interface */}
         <div className="lg:col-span-3">
-          <Card className="h-[calc(100vh-350px)] min-h-[400px] max-h-[800px] flex flex-col">
+          <Card className="h-[calc(100vh-260px)] min-h-[450px] flex flex-col">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <MessageSquare className="h-5 w-5" />
@@ -290,7 +290,7 @@ export function ChatInterface() {
         </div>
 
         {/* Sidebar with Quick Questions and Analytics */}
-        <div className="space-y-6">
+        <div className="space-y-2">
           <Card>
             <CardHeader>
               <CardTitle>Quick Questions</CardTitle>
@@ -303,7 +303,7 @@ export function ChatInterface() {
                 <Button
                   key={index}
                   variant="outline"
-                  className="w-full justify-start h-auto p-3 text-left text-xs"
+                  className="w-full justify-start h-auto p-2.5 text-left text-xs"
                   onClick={() => sendMessage(question)}
                   disabled={loading}
                 >
@@ -313,7 +313,7 @@ export function ChatInterface() {
             </CardContent>
           </Card>
 
-          <Card>
+          {/* <Card>
             <CardHeader>
               <CardTitle className="text-sm">AI Performance</CardTitle>
             </CardHeader>
@@ -331,7 +331,7 @@ export function ChatInterface() {
                 <span className="font-semibold">1.2s</span>
               </div>
             </CardContent>
-          </Card>
+          </Card> */}
         </div>
       </div>
     </div>

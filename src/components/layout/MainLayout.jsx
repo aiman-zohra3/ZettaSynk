@@ -32,15 +32,15 @@ import { authService } from '@/data/services/mockApi';
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main' },
   { name: 'AI Assistant', href: '/ai-assistant', icon: MessageSquare, category: 'main' },
-  { name: 'Inventory', href: '/inventory', icon: Package, category: 'main' },
-  { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'main' },
-  { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'main' },
-  { name: 'ERP System', href: '/erp', icon: Database, category: 'modules' },
-  { name: 'Finance', href: '/finance', icon: DollarSign, category: 'modules' },
-  { name: 'HR', href: '/hr', icon: UserCheck, category: 'modules' },
-  { name: 'CRM', href: '/crm', icon: Building2, category: 'modules' },
-  { name: 'Anomalies', href: '/anomalies', icon: AlertTriangle, category: 'monitoring' },
-  { name: 'Workflows', href: '/workflows', icon: Activity, category: 'automation' },
+  { name: 'CRM', href: '/crm', icon: Building2, category: 'main' },
+  { name: 'Inventory', href: '/inventory', icon: Package, category: 'coming_soon', comingSoon: true },
+  { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
+  { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'coming_soon', comingSoon: true },
+  { name: 'ERP System', href: '/erp', icon: Database, category: 'coming_soon', comingSoon: true },
+  { name: 'Finance', href: '/finance', icon: DollarSign, category: 'coming_soon', comingSoon: true },
+  { name: 'HR', href: '/hr', icon: UserCheck, category: 'coming_soon', comingSoon: true },
+  { name: 'Anomalies', href: '/anomalies', icon: AlertTriangle, category: 'coming_soon', comingSoon: true },
+  { name: 'Workflows', href: '/workflows', icon: Activity, category: 'coming_soon', comingSoon: true },
 ];
 
 const adminNavigation = [
@@ -133,7 +133,7 @@ export function MainLayout({ children }) {
               <div className="space-y-1">
                 {groupedNavigation.main?.map((item) => {
                   const Icon = item.icon;
-                  const isActive = pathname === item.href;
+                  const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
                   
                   return (
                     <button
@@ -157,69 +157,29 @@ export function MainLayout({ children }) {
               </div>
             </div>
 
-            {/* Modules */}
-            <div>
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                Modules
-              </h3>
-              <div className="space-y-1">
-                {groupedNavigation.modules?.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = pathname === item.href;
-                  
-                  return (
-                    <button
-                      key={item.name}
-                      onClick={() => {
-                        router.push(item.href);
-                        setSidebarOpen(false);
-                      }}
-                      className={cn(
-                        'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
-                        isActive
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                      )}
-                    >
-                      <Icon className="mr-3 h-5 w-5" />
-                      {item.name}
-                    </button>
-                  );
-                })}
+            {/* Coming Soon Modules */}
+            {groupedNavigation.coming_soon && groupedNavigation.coming_soon.length > 0 && (
+              <div>
+                <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+                  Coming Soon
+                </h3>
+                <div className="space-y-1">
+                  {groupedNavigation.coming_soon.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <div
+                        key={item.name}
+                        className="w-full flex items-center px-3 py-2 text-sm font-medium rounded-md text-muted-foreground/50 cursor-not-allowed"
+                      >
+                        <Icon className="mr-3 h-5 w-5" />
+                        {item.name}
+                        <span className="ml-auto text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded">Soon</span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-
-            {/* Monitoring & Automation */}
-            <div>
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                Monitoring
-              </h3>
-              <div className="space-y-1">
-                {[...groupedNavigation.monitoring || [], ...groupedNavigation.automation || []].map((item) => {
-                  const Icon = item.icon;
-                  const isActive = pathname === item.href;
-                  
-                  return (
-                    <button
-                      key={item.name}
-                      onClick={() => {
-                        router.push(item.href);
-                        setSidebarOpen(false);
-                      }}
-                      className={cn(
-                        'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
-                        isActive
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                      )}
-                    >
-                      <Icon className="mr-3 h-5 w-5" />
-                      {item.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            )}
 
             {/* Admin */}
             <div>
@@ -294,30 +254,17 @@ export function MainLayout({ children }) {
       </div>
 
       {/* Main content */}
-  <div className={cn('lg:ml-64', sidebarOpen ? 'pointer-events-none' : '')}>
-        {/* Header */}
-        <header className="bg-card text-card-foreground border-b border-border">
-          <div className="flex items-center justify-between h-16 px-6">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="lg:hidden"
-              onClick={() => setSidebarOpen(true)}
-            >
-              <Menu className="h-5 w-5" />
-            </Button>
-            
-            <div className="flex-1">
-              <h1 className="text-base sm:text-lg lg:text-xl font-semibold text-card-foreground truncate">
-                {[...navigation, ...adminNavigation].find(item => item.href === pathname)?.name || 'Dashboard'}
-              </h1>
-            </div>
-            
-            <div className="flex items-center space-x-4">
-              {/* Quick actions could go here */}
-            </div>
-          </div>
-        </header>
+      <div className={cn('lg:ml-64', sidebarOpen ? 'pointer-events-none' : '')}>
+        {/* Mobile menu button - now in main content area */}
+        <div className="lg:hidden fixed top-4 right-4 z-30">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setSidebarOpen(true)}
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+        </div>
 
         {/* Page content */}
         <main className="p-6 bg-background text-foreground min-h-screen">

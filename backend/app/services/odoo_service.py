@@ -255,12 +255,12 @@ class OdooClient:
         """
         try:
             print(f"[DEBUG] search_count: model={model_name}, domain={domain}", file=os.sys.stderr)
-            # Don't wrap empty domain in another list - pass it directly
-            args = [domain] if domain else []
+            # _execute wraps args in list(), so pass domain directly as a positional arg
+            # This produces execute_kw(db, uid, pwd, model, 'search_count', [domain], {})
             result = self._execute(
                 model_name,
                 "search_count",
-                args
+                domain
             )
             print(f"[DEBUG] search_count result: {result}", file=os.sys.stderr)
             return result if result else 0
