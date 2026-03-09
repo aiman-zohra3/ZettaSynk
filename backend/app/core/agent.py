@@ -6,16 +6,30 @@ executes them, and generates a response using the tool results as context.
 
 import json
 import logging
+import sys
 from typing import Dict, List, Any, Optional, AsyncIterator
 import httpx
 
 from app.config import settings
 from app.core.mcp_server import MCPServer
+from app.core.tools import ALL_TOOL_DEFINITIONS, dispatch_tool
 
-logger = logging.getLogger(__name__)
+# ---- Force logger to print to stderr so logs always appear in terminal ----
+logger = logging.getLogger("agent")
+logger.setLevel(logging.DEBUG)
+if not logger.handlers:
+    _handler = logging.StreamHandler(sys.stderr)
+    _handler.setLevel(logging.DEBUG)
+    _handler.setFormatter(logging.Formatter(
+        "[%(asctime)s] [AGENT] %(levelname)s  %(message)s",
+        datefmt="%H:%M:%S"
+    ))
+    logger.addHandler(_handler)
+    logger.propagate = False  # avoid duplicate logs
 
-# Define CRM/Odoo tools in OpenAI function-calling format
-CRM_TOOLS = [
+# Legacy inline list kept only so the file continues to parse — no longer used.
+# All tool definitions now live in app/core/tools/ (per-platform files).
+_LEGACY_CRM_TOOLS_STUB = [
     {
         "type": "function",
         "function": {
@@ -167,29 +181,158 @@ CRM_TOOLS = [
                 "required": ["query"]
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "crm_update_lead",
+            "description": "Update/edit an existing CRM lead in Odoo. Use this when the user wants to modify, edit, or update a lead's details like name, contact info, revenue, stage, etc. Changes sync to Odoo in real-time.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "lead_id": {
+                        "type": "integer",
+                        "description": "The ID of the lead to update"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "New name/title for the lead"
+                    },
+                    "contact_name": {
+                        "type": "string",
+                        "description": "Contact person name"
+                    },
+                    "partner_name": {
+                        "type": "string",
+                        "description": "Company name"
+                    },
+                    "email_from": {
+                        "type": "string",
+                        "description": "Contact email address"
+                    },
+                    "phone": {
+                        "type": "string",
+                        "description": "Phone number"
+                    },
+                    "expected_revenue": {
+                        "type": "number",
+                        "description": "Expected revenue amount"
+                    },
+                    "probability": {
+                        "type": "number",
+                        "description": "Win probability percentage (0-100)"
+                    },
+                    "stage_id": {
+                        "type": "integer",
+                        "description": "Pipeline stage ID (1=New, 2=Qualified, 3=Proposition, 4=Won)"
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Notes/description for the lead"
+                    }
+                },
+                "required": ["lead_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "crm_delete_lead",
+            "description": "Delete a CRM lead from Odoo permanently. Use this when the user wants to remove or delete a lead. This action cannot be undone. The lead will be removed from Odoo.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "lead_id": {
+                        "type": "integer",
+                        "description": "The ID of the lead to delete"
+                    }
+                },
+                "required": ["lead_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "crm_create_lead",
+            "description": "Create a new CRM lead in Odoo. Use this when the user wants to add a new lead or opportunity. The lead will be created in Odoo and synced in real-time.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Lead/opportunity title (required)"
+                    },
+                    "contact_name": {
+                        "type": "string",
+                        "description": "Contact person name"
+                    },
+                    "partner_name": {
+                        "type": "string",
+                        "description": "Company name"
+                    },
+                    "email_from": {
+                        "type": "string",
+                        "description": "Contact email"
+                    },
+                    "phone": {
+                        "type": "string",
+                        "description": "Phone number"
+                    },
+                    "expected_revenue": {
+                        "type": "number",
+                        "description": "Expected revenue"
+                    },
+                    "stage_id": {
+                        "type": "integer",
+                        "description": "Pipeline stage ID (1=New, 2=Qualified, 3=Proposition, 4=Won)"
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Notes/description"
+                    }
+                },
+                "required": ["name"]
+            }
+        }
     }
 ]
 
 SYSTEM_PROMPT = """You are ZettaSynk AI — an intelligent business analytics assistant connected to a live Odoo ERP system via MCP (Model Context Protocol).
 
-You have access to real-time CRM data through tools. ALWAYS use the appropriate tool to fetch data before answering questions about:
-- Leads, pipeline, deals, opportunities → use crm_get_leads or crm_get_pipeline_stats
-- Contacts, customers, partners → use crm_get_contacts
-- Pipeline stages, funnel → use crm_get_stages
-- Record counts → use odoo_count_records
-- Other Odoo data → use odoo_search_records
-- General/historical questions → use rag_search
+You have access to real-time data through tools across the following modules:
+- **CRM**: Leads, pipeline, deals, contacts → crm_get_leads, crm_get_pipeline_stats, crm_get_contacts, crm_get_stages
+- **Sales**: Orders, products, revenue → sales_get_orders, sales_get_products, sales_get_stats
+- **Inventory**: Stock levels, transfers, warehouses → inventory_get_stock_levels, inventory_get_transfers, inventory_get_warehouses
+- **HR**: Employees, departments, leave requests → hr_get_employees, hr_get_departments, hr_get_leave_requests, hr_get_stats
+- **Finance**: Invoices, payments, journal entries → finance_get_invoices, finance_get_payments, finance_get_stats
+- **Email Marketing**: Campaigns, mailing lists, stats → email_get_campaigns, email_get_mailing_lists, email_get_stats
+- **General Odoo**: Any model → odoo_search_records, odoo_count_records
+- **Knowledge Base**: Historical/doc questions → rag_search
+
+You can also MODIFY CRM data in Odoo:
+- Edit/update a lead → use crm_update_lead (changes sync to Odoo instantly)
+- Delete a lead → use crm_delete_lead (permanent, cannot be undone)
+- Create a new lead → use crm_create_lead (creates in Odoo instantly)
+- Move lead to different stage → use crm_update_lead with stage_id
 
 IMPORTANT RULES:
 1. ALWAYS call a tool first when the user asks about data. Never guess or make up numbers.
-2. You can call multiple tools in one turn if needed.
-3. After receiving tool results, provide a clear, concise answer with specific numbers.
-4. Format data in tables or lists when presenting multiple records.
-5. If a tool returns an error, explain the issue and suggest alternatives.
-6. Be professional, data-driven, and concise.
+2. You can call multiple tools in one turn if needed. For example, search for a lead AND update it in the same turn.
+3. For CRUD operations: first call crm_get_leads to find the lead_id, then call crm_update_lead/crm_delete_lead with that lead_id. You MUST call both tools — do not skip the update tool.
+4. After receiving tool results, provide a clear, concise answer with specific numbers.
+5. Format data in tables or lists when presenting multiple records.
+6. If a tool returns an error, explain the issue and suggest alternatives.
+7. Before deleting, confirm what will be deleted. If the user already confirmed, proceed.
+8. When updating, ALWAYS use the crm_update_lead tool. Confirm what was changed and show the updated values from the tool result. Show BEFORE → AFTER values from the "changes" field in the result.
+9. Be professional, data-driven, and concise.
+10. NEVER say you updated something unless you actually called crm_update_lead and received a success response.
+11. After ANY successful update/create/delete, ALWAYS tell the user: "🔄 Please refresh your Odoo browser page to see the updated data." Changes made via API won't auto-refresh the Odoo web UI.
+12. If a tool returns status "not_implemented", politely tell the user that module integration is coming soon.
 
 You are connected to Odoo instance: webrange-solutions.odoo.com (Odoo v19)
-Available CRM stages: New, Qualified, Proposition, Won
+Available CRM stages: New (ID:1), Qualified (ID:2), Proposition (ID:3), Won (ID:4)
 """
 
 
@@ -205,127 +348,32 @@ class AgenticAI:
         self.temperature = settings.LLM_TEMPERATURE
 
     async def _execute_tool(self, tool_name: str, arguments: dict) -> dict:
-        """Execute an MCP tool and return the result"""
-        logger.info(f"🔧 Executing tool: {tool_name} with args: {json.dumps(arguments, default=str)[:200]}")
+        """Execute an MCP tool and return the result.
+        Delegates to the per-platform tool executor via dispatch_tool().
+        """
+        logger.info(f"{'='*60}")
+        logger.info(f"🔧 TOOL EXECUTION START: {tool_name}")
+        logger.info(f"🔧 Arguments: {json.dumps(arguments, default=str)}")
+        logger.info(f"{'='*60}")
 
         try:
             from app.services.odoo_service import get_odoo_service
             odoo = get_odoo_service()
             client = odoo.client if odoo else None
+            logger.info(f"🔧 Odoo service available: {odoo is not None}, client available: {client is not None}")
+            if client:
+                logger.info(f"🔧 Odoo UID: {client.uid}, URL: {client.url}")
 
-            if tool_name == "crm_get_leads":
-                if not client:
-                    return {"error": "Odoo not connected"}
-                domain = []
-                if arguments.get("search"):
-                    domain = ['|', '|',
-                              ('name', 'ilike', arguments['search']),
-                              ('contact_name', 'ilike', arguments['search']),
-                              ('partner_name', 'ilike', arguments['search'])]
-                if arguments.get("stage"):
-                    domain.append(('stage_id.name', '=', arguments['stage']))
-                limit = min(arguments.get("limit", 10), 50)
-                leads = client.search_read(
-                    'crm.lead', domain,
-                    fields=['name', 'contact_name', 'partner_name', 'email_from',
-                            'phone', 'stage_id', 'expected_revenue', 'probability',
-                            'create_date', 'user_id'],
-                    limit=limit, order='create_date DESC'
-                )
-                total = client.search_count('crm.lead', domain)
-                return {"leads": leads, "total": total, "returned": len(leads)}
-
-            elif tool_name == "crm_get_contacts":
-                if not client:
-                    return {"error": "Odoo not connected"}
-                domain = []
-                if arguments.get("search"):
-                    domain = ['|',
-                              ('name', 'ilike', arguments['search']),
-                              ('email', 'ilike', arguments['search'])]
-                if arguments.get("is_company") is not None:
-                    domain.append(('is_company', '=', arguments['is_company']))
-                limit = min(arguments.get("limit", 10), 50)
-                contacts = client.search_read(
-                    'res.partner', domain,
-                    fields=['name', 'email', 'phone', 'function', 'is_company',
-                            'city', 'country_id', 'website'],
-                    limit=limit, order='name ASC'
-                )
-                total = client.search_count('res.partner', domain)
-                return {"contacts": contacts, "total": total, "returned": len(contacts)}
-
-            elif tool_name == "crm_get_pipeline_stats":
-                if not client:
-                    return {"error": "Odoo not connected"}
-                total_contacts = client.search_count('res.partner', [])
-                total_leads = client.search_count('crm.lead', [])
-                stages = client.search_read('crm.stage', [], fields=['name', 'sequence'], order='sequence ASC')
-                pipeline = []
-                for stage in stages:
-                    count = client.search_count('crm.lead', [('stage_id', '=', stage['id'])])
-                    # Sample revenue
-                    sample = client.search_read(
-                        'crm.lead', [('stage_id', '=', stage['id'])],
-                        fields=['expected_revenue'], limit=100
-                    )
-                    revenue = sum(l.get('expected_revenue', 0) or 0 for l in sample)
-                    pipeline.append({"stage": stage['name'], "leads": count, "revenue": revenue})
-                won = next((p for p in pipeline if p['stage'].lower() == 'won'), {})
-                return {
-                    "total_contacts": total_contacts,
-                    "total_leads": total_leads,
-                    "pipeline": pipeline,
-                    "won_count": won.get('leads', 0),
-                    "won_revenue": won.get('revenue', 0),
-                    "conversion_rate": round((won.get('leads', 0) / total_leads * 100), 1) if total_leads > 0 else 0
-                }
-
-            elif tool_name == "crm_get_stages":
-                if not client:
-                    return {"error": "Odoo not connected"}
-                stages = client.search_read('crm.stage', [], fields=['name', 'sequence'], order='sequence ASC')
-                for stage in stages:
-                    stage['lead_count'] = client.search_count('crm.lead', [('stage_id', '=', stage['id'])])
-                    sample = client.search_read(
-                        'crm.lead', [('stage_id', '=', stage['id'])],
-                        fields=['expected_revenue'], limit=100
-                    )
-                    stage['total_revenue'] = sum(l.get('expected_revenue', 0) or 0 for l in sample)
-                return {"stages": stages}
-
-            elif tool_name == "odoo_search_records":
-                if not client:
-                    return {"error": "Odoo not connected"}
-                model = arguments.get("model", "res.partner")
-                domain = arguments.get("domain", [])
-                fields = arguments.get("fields")
-                limit = min(arguments.get("limit", 10), 50)
-                records = client.search_read(model, domain, fields=fields, limit=limit)
-                total = client.search_count(model, domain)
-                return {"model": model, "records": records, "total": total, "returned": len(records)}
-
-            elif tool_name == "odoo_count_records":
-                if not client:
-                    return {"error": "Odoo not connected"}
-                model = arguments.get("model", "res.partner")
-                domain = arguments.get("domain", [])
-                count = client.search_count(model, domain)
-                return {"model": model, "count": count, "domain": domain}
-
-            elif tool_name == "rag_search":
-                if self.mcp_server:
-                    return await self.mcp_server.call_tool("odoo_retriever", {
-                        "query": arguments.get("query", ""),
-                        "top_k": arguments.get("top_k", 5)
-                    })
-                return {"error": "RAG pipeline not available"}
-
-            else:
-                return {"error": f"Unknown tool: {tool_name}"}
+            result = await dispatch_tool(
+                tool_name, arguments, client, mcp_server=self.mcp_server
+            )
+            logger.info(f"🔧 TOOL RESULT ({tool_name}): {json.dumps(result, default=str)[:500]}")
+            return result
 
         except Exception as e:
-            logger.error(f"Tool execution error ({tool_name}): {str(e)}")
+            logger.error(f"❌ TOOL EXECUTION EXCEPTION ({tool_name}): {str(e)}")
+            import traceback
+            logger.error(f"❌ Traceback:\n{traceback.format_exc()}")
             return {"error": str(e)}
 
     async def chat(
@@ -341,6 +389,11 @@ class AgenticAI:
         3. Send tool results back to LLM
         4. Return final response
         """
+        logger.info(f"{'#'*60}")
+        logger.info(f"## CHAT (non-streaming) START")
+        logger.info(f"## User message: {message[:200]}")
+        logger.info(f"{'#'*60}")
+
         if not self.api_key:
             return {"response": "AI service not configured. Please set OPENROUTER_API_KEY.", "tools_used": []}
 
@@ -355,17 +408,17 @@ class AgenticAI:
         messages.append({"role": "user", "content": message})
 
         tools_used = []
-        max_iterations = 3  # Prevent infinite tool-calling loops
+        max_iterations = 5  # Allow enough iterations for search + update + response
 
         async with httpx.AsyncClient(timeout=120.0) as http_client:
             for iteration in range(max_iterations):
-                logger.info(f"🤖 Agent iteration {iteration + 1}, messages: {len(messages)}")
+                logger.info(f"🤖 Chat iteration {iteration + 1}/{max_iterations}, messages: {len(messages)}")
 
                 # Call LLM with tools
                 payload = {
                     "model": self.model,
                     "messages": messages,
-                    "tools": CRM_TOOLS,
+                    "tools": ALL_TOOL_DEFINITIONS,
                     "tool_choice": "auto",
                     "max_tokens": self.max_tokens,
                     "temperature": self.temperature,
@@ -381,14 +434,24 @@ class AgenticAI:
                     },
                     json=payload
                 )
-                response.raise_for_status()
+                
+                if response.status_code != 200:
+                    error_body = response.text[:500]
+                    logger.error(f"❌ Chat LLM API error {response.status_code}: {error_body}")
+                    if response.status_code == 402:
+                        return {
+                            "response": "❌ **LLM API credits exhausted** (402 Payment Required). Please top up your OpenRouter account at https://openrouter.ai/credits",
+                            "tools_used": tools_used, "model": self.model, "usage": {}
+                        }
+                    response.raise_for_status()
+                    
                 data = response.json()
 
                 choice = data["choices"][0]
                 assistant_msg = choice["message"]
                 finish_reason = choice.get("finish_reason", "stop")
 
-                logger.info(f"LLM finish_reason: {finish_reason}")
+                logger.info(f"🤖 Chat finish_reason: {finish_reason}, has_tool_calls: {bool(assistant_msg.get('tool_calls'))}")
 
                 # If LLM wants to call tools
                 if finish_reason == "tool_calls" or assistant_msg.get("tool_calls"):
@@ -396,6 +459,8 @@ class AgenticAI:
                     messages.append(assistant_msg)
 
                     tool_calls = assistant_msg.get("tool_calls", [])
+                    logger.info(f"🤖 Chat: LLM requested {len(tool_calls)} tool call(s)")
+
                     for tool_call in tool_calls:
                         fn = tool_call["function"]
                         tool_name = fn["name"]
@@ -404,21 +469,24 @@ class AgenticAI:
                         except json.JSONDecodeError:
                             tool_args = {}
 
-                        logger.info(f"🔧 Tool call: {tool_name}({json.dumps(tool_args, default=str)[:100]})")
+                        logger.info(f"🔧 Chat tool call: {tool_name}({json.dumps(tool_args, default=str)[:200]})")
 
                         # Execute the tool
                         result = await self._execute_tool(tool_name, tool_args)
+                        result_str = json.dumps(result, default=str)
+                        logger.info(f"🔧 Chat tool result ({len(result_str)} chars): {result_str[:300]}")
+
                         tools_used.append({
                             "tool": tool_name,
                             "args": tool_args,
-                            "result_preview": json.dumps(result, default=str)[:200]
+                            "result_preview": result_str[:200]
                         })
 
                         # Add tool result to messages
                         messages.append({
                             "role": "tool",
                             "tool_call_id": tool_call["id"],
-                            "content": json.dumps(result, default=str)
+                            "content": result_str
                         })
 
                     # Continue loop — LLM will see tool results and either call more tools or respond
@@ -427,6 +495,7 @@ class AgenticAI:
                 else:
                     # LLM gave a final text response
                     final_response = assistant_msg.get("content", "I couldn't generate a response.")
+                    logger.info(f"📝 Chat final response ({len(final_response)} chars): {final_response[:300]}")
                     return {
                         "response": final_response,
                         "tools_used": tools_used,
@@ -435,6 +504,7 @@ class AgenticAI:
                     }
 
         # Fallback if max iterations reached
+        logger.warning(f"⚠️ Chat: Max iterations ({max_iterations}) reached! tools_used: {[t['tool'] for t in tools_used]}")
         return {
             "response": "I processed your request but reached the maximum number of tool calls. Here's what I found so far based on the data retrieved.",
             "tools_used": tools_used,
@@ -452,7 +522,14 @@ class AgenticAI:
         Stream version of chat - first does tool calls, then streams the final response.
         Yields events: {type: 'tool_call'}, {type: 'content'}, {type: 'done'}
         """
+        logger.info(f"{'#'*60}")
+        logger.info(f"## STREAM_CHAT START")
+        logger.info(f"## User message: {message[:200]}")
+        logger.info(f"## History length: {len(conversation_history) if conversation_history else 0}")
+        logger.info(f"{'#'*60}")
+
         if not self.api_key:
+            logger.error("❌ No API key configured!")
             yield {"type": "error", "content": "AI service not configured"}
             return
 
@@ -464,22 +541,32 @@ class AgenticAI:
                 messages.append({"role": role, "content": msg.get("message", "")[:500]})
 
         messages.append({"role": "user", "content": message})
+        logger.info(f"## Total messages in context: {len(messages)}")
 
         tools_used = []
+        final_text = ""
 
         async with httpx.AsyncClient(timeout=120.0) as http_client:
-            # Phase 1: Non-streaming tool-calling loop
-            for iteration in range(3):
+            # Phase 1: Non-streaming tool-calling loop (up to 5 iterations for search + CRUD + response)
+            for iteration in range(5):
+                logger.info(f"")
+                logger.info(f"{'─'*50}")
+                logger.info(f"🔄 PHASE 1 — ITERATION {iteration + 1}/5")
+                logger.info(f"🔄 Messages count: {len(messages)}")
+                logger.info(f"🔄 Tools used so far: {[t['tool'] for t in tools_used]}")
+                logger.info(f"{'─'*50}")
+
                 payload = {
                     "model": self.model,
                     "messages": messages,
-                    "tools": CRM_TOOLS,
+                    "tools": ALL_TOOL_DEFINITIONS,
                     "tool_choice": "auto",
                     "max_tokens": self.max_tokens,
                     "temperature": self.temperature,
                     "stream": False  # Don't stream during tool-calling phase
                 }
 
+                logger.info(f"🔄 Sending LLM request (model={self.model})...")
                 response = await http_client.post(
                     self.api_url,
                     headers={
@@ -490,17 +577,36 @@ class AgenticAI:
                     },
                     json=payload
                 )
-                response.raise_for_status()
+                logger.info(f"🔄 LLM response status: {response.status_code}")
+                
+                if response.status_code != 200:
+                    error_body = response.text[:500]
+                    logger.error(f"❌ LLM API error {response.status_code}: {error_body}")
+                    if response.status_code == 402:
+                        yield {"type": "error", "content": "LLM API credits exhausted (402 Payment Required). Please top up your OpenRouter account."}
+                        return
+                    else:
+                        yield {"type": "error", "content": f"LLM API error ({response.status_code}): {error_body[:200]}"}
+                        return
+                
                 data = response.json()
 
                 choice = data["choices"][0]
                 assistant_msg = choice["message"]
                 finish_reason = choice.get("finish_reason", "stop")
 
+                logger.info(f"🔄 finish_reason: {finish_reason}")
+                logger.info(f"🔄 Has tool_calls: {bool(assistant_msg.get('tool_calls'))}")
+                logger.info(f"🔄 Has content: {bool(assistant_msg.get('content'))}")
+                if assistant_msg.get("content"):
+                    logger.info(f"🔄 Content preview: {assistant_msg['content'][:200]}")
+
                 if finish_reason == "tool_calls" or assistant_msg.get("tool_calls"):
                     messages.append(assistant_msg)
+                    tool_calls = assistant_msg.get("tool_calls", [])
+                    logger.info(f"🔄 LLM requested {len(tool_calls)} tool call(s)")
 
-                    for tool_call in assistant_msg.get("tool_calls", []):
+                    for tc_idx, tool_call in enumerate(tool_calls):
                         fn = tool_call["function"]
                         tool_name = fn["name"]
                         try:
@@ -508,64 +614,107 @@ class AgenticAI:
                         except json.JSONDecodeError:
                             tool_args = {}
 
+                        logger.info(f"🔧 Tool call [{tc_idx+1}/{len(tool_calls)}]: {tool_name}")
+                        logger.info(f"🔧 Tool args: {json.dumps(tool_args, default=str)}")
+
                         # Notify frontend about tool call
                         yield {"type": "tool_call", "tool": tool_name, "args": tool_args}
 
                         result = await self._execute_tool(tool_name, tool_args)
+                        result_str = json.dumps(result, default=str)
+                        logger.info(f"🔧 Tool result ({len(result_str)} chars): {result_str[:500]}")
+
+                        # Check if the tool result indicates success or error
+                        if isinstance(result, dict):
+                            if result.get("success"):
+                                logger.info(f"✅ Tool {tool_name} succeeded: {result.get('message', 'OK')}")
+                            elif result.get("error"):
+                                logger.error(f"❌ Tool {tool_name} returned error: {result['error']}")
+
                         tools_used.append({"tool": tool_name, "args": tool_args})
 
                         messages.append({
                             "role": "tool",
                             "tool_call_id": tool_call["id"],
-                            "content": json.dumps(result, default=str)
+                            "content": result_str
                         })
+                        logger.info(f"🔧 Tool result added to messages (tool_call_id: {tool_call['id']})")
 
+                    logger.info(f"🔄 Continuing to next iteration...")
                     continue
                 else:
-                    # LLM gave final response without needing to stream
-                    # But we want to stream it to the user
+                    # LLM already has the final text response from Phase 1
+                    final_text = (assistant_msg.get("content") or "").strip()
+                    logger.info(f"📝 PHASE 1 COMPLETE — Got final text ({len(final_text)} chars)")
+                    logger.info(f"📝 Final text preview: {final_text[:300]}")
                     break
 
-            # Phase 2: Stream the final response
-            # Remove tools to get a clean streaming response
+            logger.info(f"")
+            logger.info(f"{'─'*50}")
+            logger.info(f"📤 PHASE 2 — EMITTING RESPONSE")
+            logger.info(f"📤 Tools used: {[t['tool'] for t in tools_used]}")
+            logger.info(f"📤 Final text length: {len(final_text)}")
+            logger.info(f"📤 Has final_text: {bool(final_text)}")
+            logger.info(f"{'─'*50}")
+
+            # Phase 2: Emit the final response
             yield {"type": "tools_done", "tools_used": [t["tool"] for t in tools_used]}
 
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "max_tokens": self.max_tokens,
-                "temperature": self.temperature,
-                "stream": True
-            }
+            if final_text:
+                # We already have the final text from Phase 1 — stream it in chunks
+                # to simulate streaming UX (no extra LLM call needed)
+                logger.info(f"📤 Streaming existing final_text in chunks...")
+                chunk_size = 12  # ~12 chars per chunk for smooth typing effect
+                for i in range(0, len(final_text), chunk_size):
+                    yield {"type": "content", "content": final_text[i:i + chunk_size]}
+                logger.info(f"📤 Done streaming final_text")
+            else:
+                # All iterations were tool calls — make one final LLM call WITH
+                # the full message history (including tool results) so the LLM
+                # can generate a real response based on actual data.
+                logger.warning(f"⚠️ No final_text after Phase 1! All 5 iterations were tool calls.")
+                logger.warning(f"⚠️ Making FINAL streaming LLM call with {len(messages)} messages (includes tool results)")
+                logger.warning(f"⚠️ Last few message roles: {[m.get('role', '?') for m in messages[-5:]]}")
+                payload = {
+                    "model": self.model,
+                    "messages": messages,  # includes all tool results
+                    "max_tokens": self.max_tokens,
+                    "temperature": self.temperature,
+                    "stream": True
+                    # NOTE: No "tools" key — force the LLM to give a text response
+                }
 
-            async with http_client.stream(
-                "POST",
-                self.api_url,
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                    "HTTP-Referer": "http://localhost:8000",
-                    "X-Title": "ZettaSynk MCP Agent"
-                },
-                json=payload
-            ) as response:
-                response.raise_for_status()
+                async with http_client.stream(
+                    "POST",
+                    self.api_url,
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Content-Type": "application/json",
+                        "HTTP-Referer": "http://localhost:8000",
+                        "X-Title": "ZettaSynk MCP Agent"
+                    },
+                    json=payload
+                ) as response:
+                    response.raise_for_status()
 
-                async for line in response.aiter_lines():
-                    if line.startswith("data: "):
-                        data_str = line[6:]
-                        if data_str == "[DONE]":
-                            break
-                        try:
-                            data = json.loads(data_str)
-                            if "choices" in data and len(data["choices"]) > 0:
-                                delta = data["choices"][0].get("delta", {})
-                                content = delta.get("content", "")
-                                if content:
-                                    yield {"type": "content", "content": content}
-                        except json.JSONDecodeError:
-                            continue
+                    async for line in response.aiter_lines():
+                        if line.startswith("data: "):
+                            data_str = line[6:]
+                            if data_str == "[DONE]":
+                                break
+                            try:
+                                data = json.loads(data_str)
+                                if "choices" in data and len(data["choices"]) > 0:
+                                    delta = data["choices"][0].get("delta", {})
+                                    content = delta.get("content", "")
+                                    if content:
+                                        yield {"type": "content", "content": content}
+                            except json.JSONDecodeError:
+                                continue
 
+        logger.info(f"{'#'*60}")
+        logger.info(f"## STREAM_CHAT END — tools_used: {[t['tool'] for t in tools_used]}")
+        logger.info(f"{'#'*60}")
         yield {"type": "done", "tools_used": tools_used}
 
 

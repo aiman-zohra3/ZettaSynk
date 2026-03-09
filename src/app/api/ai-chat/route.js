@@ -61,77 +61,108 @@ export async function POST(request) {
 
     const stream = new ReadableStream({
       async start(controller) {
+        let buffer = ''; // Buffer for incomplete SSE lines across TCP chunks
+
         try {
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
 
-            const text = decoder.decode(value, { stream: true });
-            const lines = text.split('\n');
+            // Append decoded chunk to buffer
+            buffer += decoder.decode(value, { stream: true });
 
+            // Split on double newline (SSE event separator)
+            const parts = buffer.split('\n\n');
+            // Keep the last part as it may be incomplete
+            buffer = parts.pop() || '';
+
+            for (const part of parts) {
+              const lines = part.split('\n');
+              for (const line of lines) {
+                if (!line.startsWith('data: ')) continue;
+                const dataStr = line.slice(6).trim();
+
+                if (dataStr === '[DONE]') {
+                  controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+                  continue;
+                }
+
+                try {
+                  const event = JSON.parse(dataStr);
+
+                  if (event.type === 'tool_call') {
+                    // Forward tool call notification — show which tool is being called
+                    const toolLabel = event.tool.replace(/_/g, ' ').replace(/crm /i, 'CRM ');
+                    controller.enqueue(encoder.encode(
+                      `data: ${JSON.stringify({
+                        content: `🔧 *Calling: ${toolLabel}...*\n`
+                      })}\n\n`
+                    ));
+                  } else if (event.type === 'tools_done') {
+                    // Tools finished, final response coming
+                    const toolNames = (event.tools_used || []).map(t =>
+                      t.replace(/_/g, ' ').replace(/crm /i, 'CRM ')
+                    );
+                    if (toolNames.length > 0) {
+                      controller.enqueue(encoder.encode(
+                        `data: ${JSON.stringify({
+                          content: `✅ *Done — ${toolNames.join(', ')}*\n\n`
+                        })}\n\n`
+                      ));
+                    }
+                  } else if (event.type === 'content') {
+                    controller.enqueue(encoder.encode(
+                      `data: ${JSON.stringify({ content: event.content })}\n\n`
+                    ));
+                  } else if (event.type === 'error') {
+                    controller.enqueue(encoder.encode(
+                      `data: ${JSON.stringify({ content: `\n\n⚠️ Error: ${event.content}` })}\n\n`
+                    ));
+                  } else if (event.type === 'done') {
+                    // Final event with metadata
+                    if (event.tools_used && event.tools_used.length > 0) {
+                      controller.enqueue(encoder.encode(
+                        `data: ${JSON.stringify({
+                          metadata: {
+                            tools_used: event.tools_used.map(t => t.tool || t),
+                            source: 'MCP Agent'
+                          }
+                        })}\n\n`
+                      ));
+                    }
+                  }
+                } catch (parseErr) {
+                  // Not JSON, skip
+                }
+              }
+            }
+          }
+
+          // Process any remaining buffer
+          if (buffer.trim()) {
+            const lines = buffer.split('\n');
             for (const line of lines) {
               if (!line.startsWith('data: ')) continue;
               const dataStr = line.slice(6).trim();
-
-              if (dataStr === '[DONE]') {
-                controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-                continue;
-              }
-
+              if (dataStr === '[DONE]') continue;
               try {
                 const event = JSON.parse(dataStr);
-
-                if (event.type === 'tool_call') {
-                  // Forward tool call notification
-                  controller.enqueue(encoder.encode(
-                    `data: ${JSON.stringify({
-                      type: 'tool_call',
-                      tool: event.tool,
-                      content: `🔧 Querying: ${event.tool.replace(/_/g, ' ')}...\n`
-                    })}\n\n`
-                  ));
-                } else if (event.type === 'tools_done') {
-                  // Tools finished, response coming
-                  const toolNames = (event.tools_used || []).map(t => t.replace(/_/g, ' '));
-                  if (toolNames.length > 0) {
-                    controller.enqueue(encoder.encode(
-                      `data: ${JSON.stringify({
-                        type: 'tool_call',
-                        content: `✅ Data retrieved via MCP (${toolNames.join(', ')})\n\n`
-                      })}\n\n`
-                    ));
-                  }
-                } else if (event.type === 'content') {
+                if (event.type === 'content') {
                   controller.enqueue(encoder.encode(
                     `data: ${JSON.stringify({ content: event.content })}\n\n`
                   ));
-                } else if (event.type === 'error') {
-                  controller.enqueue(encoder.encode(
-                    `data: ${JSON.stringify({ content: `\n\n⚠️ Error: ${event.content}` })}\n\n`
-                  ));
-                } else if (event.type === 'done') {
-                  // Final event with metadata
-                  if (event.tools_used && event.tools_used.length > 0) {
-                    controller.enqueue(encoder.encode(
-                      `data: ${JSON.stringify({
-                        metadata: {
-                          tools_used: event.tools_used.map(t => t.tool),
-                          source: 'MCP Agent'
-                        }
-                      })}\n\n`
-                    ));
-                  }
                 }
-              } catch (parseErr) {
-                // Not JSON, skip
-              }
+              } catch (e) { /* skip */ }
             }
           }
 
           controller.enqueue(encoder.encode('data: [DONE]\n\n'));
         } catch (error) {
           console.error('Stream relay error:', error);
-          controller.error(error);
+          controller.enqueue(encoder.encode(
+            `data: ${JSON.stringify({ content: '\n\n⚠️ Connection error. Please try again.' })}\n\n`
+          ));
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
         } finally {
           controller.close();
         }

@@ -9,8 +9,20 @@ from pydantic import BaseModel
 from typing import Optional, List, Dict
 import json
 import logging
+import sys
 
-logger = logging.getLogger(__name__)
+# Force logger to print to stderr
+logger = logging.getLogger("agent.api")
+logger.setLevel(logging.DEBUG)
+if not logger.handlers:
+    _handler = logging.StreamHandler(sys.stderr)
+    _handler.setLevel(logging.DEBUG)
+    _handler.setFormatter(logging.Formatter(
+        "[%(asctime)s] [AGENT-API] %(levelname)s  %(message)s",
+        datefmt="%H:%M:%S"
+    ))
+    logger.addHandler(_handler)
+    logger.propagate = False
 
 router = APIRouter(tags=["Agent"])
 
@@ -48,22 +60,33 @@ async def agent_chat(request_body: AgentChatRequest, request: Request):
         mcp_server = getattr(request.app.state, 'mcp_server', None)
         agent = get_agent(mcp_server)
         
+        logger.info(f"📨 Agent chat request: stream={request_body.stream}, message='{request_body.message[:100]}...'")
+        logger.info(f"📨 History length: {len(request_body.conversation_history) if request_body.conversation_history else 0}")
+
         if not agent:
+            logger.error("❌ Agent not initialized!")
             raise HTTPException(status_code=503, detail="Agent not initialized")
 
         if request_body.stream:
             # Streaming response
             async def event_stream():
+                event_count = 0
                 try:
                     async for event in agent.stream_chat(
                         message=request_body.message,
                         conversation_history=request_body.conversation_history,
                         system_prompt=request_body.system_prompt
                     ):
+                        event_count += 1
+                        event_type = event.get("type", "unknown")
+                        logger.debug(f"📤 SSE Event #{event_count}: type={event_type}, size={len(json.dumps(event, default=str))}")
                         yield f"data: {json.dumps(event, default=str)}\n\n"
+                    logger.info(f"📤 SSE stream complete — {event_count} events sent")
                     yield "data: [DONE]\n\n"
                 except Exception as e:
-                    logger.error(f"Stream error: {e}")
+                    logger.error(f"❌ Stream error: {e}")
+                    import traceback
+                    logger.error(f"❌ Stream traceback:\n{traceback.format_exc()}")
                     yield f"data: {json.dumps({'type': 'error', 'content': str(e)})}\n\n"
                     yield "data: [DONE]\n\n"
 

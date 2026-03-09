@@ -22,7 +22,8 @@ import {
   Database,
   Settings,
   Shield,
-  Activity
+  Activity,
+  ShoppingCart
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main' },
   { name: 'AI Assistant', href: '/ai-assistant', icon: MessageSquare, category: 'main' },
   { name: 'CRM', href: '/crm', icon: Building2, category: 'main' },
+  { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main' },
   { name: 'Inventory', href: '/inventory', icon: Package, category: 'coming_soon', comingSoon: true },
   { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
   { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'coming_soon', comingSoon: true },

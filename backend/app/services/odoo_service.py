@@ -293,6 +293,100 @@ class OdooClient:
             print(f"Error reading records: {str(e)}", file=os.sys.stderr)
             return []
 
+    def create_record(self, model_name, values):
+        """
+        Create a new record in Odoo
+
+        Args:
+            model_name: Name of the model (e.g., 'crm.lead')
+            values: Dictionary of field values
+
+        Returns:
+            ID of the created record
+        """
+        try:
+            print(f"[ODOO-CREATE] ═══════════════════════════════════════", file=os.sys.stderr)
+            print(f"[ODOO-CREATE] model={model_name}", file=os.sys.stderr)
+            print(f"[ODOO-CREATE] values={json.dumps(values, default=str)}", file=os.sys.stderr)
+            print(f"[ODOO-CREATE] uid={self.uid}, db={self.db}", file=os.sys.stderr)
+            print(f"[ODOO-CREATE] Calling execute_kw...", file=os.sys.stderr)
+            result = self._models.execute_kw(
+                self.db, self.uid, self.password,
+                model_name, "create",
+                [values]
+            )
+            print(f"[ODOO-CREATE] Result: {result} (type: {type(result).__name__})", file=os.sys.stderr)
+            print(f"[ODOO-CREATE] ═══════════════════════════════════════", file=os.sys.stderr)
+            return result
+        except Exception as e:
+            print(f"[ODOO-CREATE] ❌ ERROR: {str(e)}", file=os.sys.stderr)
+            import traceback
+            traceback.print_exc(file=os.sys.stderr)
+            raise
+
+    def write_record(self, model_name, record_ids, values):
+        """
+        Update existing records in Odoo
+
+        Args:
+            model_name: Name of the model (e.g., 'crm.lead')
+            record_ids: List of record IDs to update
+            values: Dictionary of field values to update
+
+        Returns:
+            True if successful
+        """
+        try:
+            print(f"[ODOO-WRITE] ═══════════════════════════════════════", file=os.sys.stderr)
+            print(f"[ODOO-WRITE] model={model_name}", file=os.sys.stderr)
+            print(f"[ODOO-WRITE] record_ids={record_ids}", file=os.sys.stderr)
+            print(f"[ODOO-WRITE] values={json.dumps(values, default=str)}", file=os.sys.stderr)
+            print(f"[ODOO-WRITE] uid={self.uid}, db={self.db}", file=os.sys.stderr)
+            print(f"[ODOO-WRITE] Calling execute_kw...", file=os.sys.stderr)
+            result = self._models.execute_kw(
+                self.db, self.uid, self.password, model_name, "write",
+                [record_ids, values]
+            )
+            print(f"[ODOO-WRITE] Result: {result} (type: {type(result).__name__})", file=os.sys.stderr)
+            print(f"[ODOO-WRITE] ═══════════════════════════════════════", file=os.sys.stderr)
+            return result
+        except Exception as e:
+            print(f"[ODOO-WRITE] ❌ ERROR: {str(e)}", file=os.sys.stderr)
+            import traceback
+            traceback.print_exc(file=os.sys.stderr)
+            raise
+
+    def unlink_record(self, model_name, record_ids):
+        """
+        Delete records from Odoo
+
+        Args:
+            model_name: Name of the model (e.g., 'crm.lead')
+            record_ids: List of record IDs to delete
+
+        Returns:
+            True if successful
+        """
+        try:
+            print(f"[ODOO-DELETE] ═══════════════════════════════════════", file=os.sys.stderr)
+            print(f"[ODOO-DELETE] model={model_name}", file=os.sys.stderr)
+            print(f"[ODOO-DELETE] record_ids={record_ids}", file=os.sys.stderr)
+            print(f"[ODOO-DELETE] uid={self.uid}, db={self.db}", file=os.sys.stderr)
+            print(f"[ODOO-DELETE] Calling execute_kw...", file=os.sys.stderr)
+            result = self._models.execute_kw(
+                self.db, self.uid, self.password,
+                model_name, "unlink",
+                [record_ids]
+            )
+            print(f"[ODOO-DELETE] Result: {result} (type: {type(result).__name__})", file=os.sys.stderr)
+            print(f"[ODOO-DELETE] ═══════════════════════════════════════", file=os.sys.stderr)
+            return result
+        except Exception as e:
+            print(f"[ODOO-DELETE] ❌ ERROR: {str(e)}", file=os.sys.stderr)
+            import traceback
+            traceback.print_exc(file=os.sys.stderr)
+            raise
+
 
 class RedirectTransport(xmlrpc.client.Transport):
     """Transport that adds timeout, SSL verification, and redirect handling"""

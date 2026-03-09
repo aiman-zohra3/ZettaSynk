@@ -5,7 +5,8 @@ import {
   Users, Target, DollarSign, TrendingUp, Search,
   ChevronLeft, ChevronRight, Building2, Mail, Phone,
   Globe, MapPin, RefreshCw, Filter, Loader2, Columns3,
-  Star, Clock, Eye, MoreHorizontal, User
+  Star, Clock, Eye, MoreHorizontal, User,
+  Edit2, Trash2, X, Check, Plus, AlertTriangle, Save
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 
@@ -83,6 +84,160 @@ export default function CRMDashboard() {
 
   // Pipeline state
   const [pipelineColumns, setPipelineColumns] = useState([]);
+
+  // CRUD state
+  const [editingLead, setEditingLead] = useState(null); // lead being edited
+  const [editForm, setEditForm] = useState({});
+  const [deletingLead, setDeletingLead] = useState(null); // lead being deleted
+  const [creatingLead, setCreatingLead] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    name: '', contact_name: '', partner_name: '', email_from: '',
+    phone: '', expected_revenue: '', probability: '', description: ''
+  });
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState(null); // { type: 'success'|'error', message }
+
+  // Show toast notification
+  const showToast = useCallback((type, message) => {
+    setToast({ type, message });
+    setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  // CRUD Operations
+  const handleUpdateLead = async () => {
+    if (!editingLead) return;
+    setSaving(true);
+    try {
+      const body = {};
+      Object.entries(editForm).forEach(([key, val]) => {
+        if (val !== undefined && val !== null && val !== '') {
+          if (key === 'expected_revenue' || key === 'probability') {
+            body[key] = parseFloat(val) || 0;
+          } else if (key === 'stage_id') {
+            body[key] = parseInt(val) || editingLead.stage_id?.[0] || 1;
+          } else {
+            body[key] = val;
+          }
+        }
+      });
+      const res = await fetch(`/api/crm?id=${editingLead.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('success', `Lead "${editingLead.name}" updated & synced with Odoo ✓`);
+        setEditingLead(null);
+        fetchLeads();
+        fetchStats();
+        if (activeTab === 'pipeline') fetchPipeline();
+      } else {
+        showToast('error', data.error || 'Failed to update lead');
+      }
+    } catch (err) {
+      showToast('error', `Error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteLead = async () => {
+    if (!deletingLead) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/crm?id=${deletingLead.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        showToast('success', `Lead "${deletingLead.name}" deleted from Odoo ✓`);
+        setDeletingLead(null);
+        fetchLeads();
+        fetchStats();
+        if (activeTab === 'pipeline') fetchPipeline();
+      } else {
+        showToast('error', data.error || 'Failed to delete lead');
+      }
+    } catch (err) {
+      showToast('error', `Error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreateLead = async () => {
+    if (!createForm.name.trim()) {
+      showToast('error', 'Lead name is required');
+      return;
+    }
+    setSaving(true);
+    try {
+      const body = {};
+      Object.entries(createForm).forEach(([key, val]) => {
+        if (val !== undefined && val !== null && val !== '') {
+          if (key === 'expected_revenue' || key === 'probability') {
+            body[key] = parseFloat(val) || 0;
+          } else {
+            body[key] = val;
+          }
+        }
+      });
+      const res = await fetch(`/api/crm?endpoint=leads`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('success', `Lead "${createForm.name}" created in Odoo ✓`);
+        setCreatingLead(false);
+        setCreateForm({ name: '', contact_name: '', partner_name: '', email_from: '', phone: '', expected_revenue: '', probability: '', description: '' });
+        fetchLeads();
+        fetchStats();
+        if (activeTab === 'pipeline') fetchPipeline();
+      } else {
+        showToast('error', data.error || 'Failed to create lead');
+      }
+    } catch (err) {
+      showToast('error', `Error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMoveStage = async (leadId, leadName, stageId) => {
+    try {
+      const res = await fetch(`/api/crm?id=${leadId}&action=stage`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage_id: stageId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('success', data.message || `Lead moved successfully`);
+        fetchPipeline();
+        fetchStats();
+      } else {
+        showToast('error', data.error || 'Failed to move lead');
+      }
+    } catch (err) {
+      showToast('error', `Error: ${err.message}`);
+    }
+  };
+
+  const openEditModal = (lead) => {
+    setEditingLead(lead);
+    setEditForm({
+      name: lead.name || '',
+      contact_name: lead.contact_name || '',
+      partner_name: lead.partner_name || '',
+      email_from: lead.email_from || '',
+      phone: lead.phone || '',
+      expected_revenue: lead.expected_revenue || '',
+      probability: lead.probability || '',
+      stage_id: Array.isArray(lead.stage_id) ? lead.stage_id[0] : (lead.stage_id || 1),
+      description: lead.description || '',
+    });
+  };
 
   const fetchData = useCallback(async (endpoint, params = {}) => {
     const query = new URLSearchParams({ endpoint, ...params });
@@ -229,13 +384,22 @@ export default function CRMDashboard() {
           <h1 className="text-2xl font-bold text-gray-900">CRM Dashboard</h1>
           <p className="text-sm text-gray-500 mt-1">Real-time data from Odoo CRM</p>
         </div>
-        <button
-          onClick={() => { fetchStats(); fetchStages(); if (activeTab === 'leads') fetchLeads(); if (activeTab === 'contacts') fetchContacts(); if (activeTab === 'pipeline') fetchPipeline(); }}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors text-sm"
-        >
-          <RefreshCw className="w-4 h-4" />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setCreatingLead(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors text-sm"
+          >
+            <Plus className="w-4 h-4" />
+            New Lead
+          </button>
+          <button
+            onClick={() => { fetchStats(); fetchStages(); if (activeTab === 'leads') fetchLeads(); if (activeTab === 'contacts') fetchContacts(); if (activeTab === 'pipeline') fetchPipeline(); }}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors text-sm"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -426,7 +590,23 @@ export default function CRMDashboard() {
                           >
                             {/* Lead Title */}
                             <div className="flex items-start justify-between mb-1.5">
-                              <h4 className="font-semibold text-gray-900 text-sm leading-tight">{lead.name}</h4>
+                              <h4 className="font-semibold text-gray-900 text-sm leading-tight flex-1">{lead.name}</h4>
+                              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity ml-1">
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); openEditModal(lead); }}
+                                  className="p-1 rounded hover:bg-blue-50 text-gray-400 hover:text-blue-600"
+                                  title="Edit"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); setDeletingLead(lead); }}
+                                  className="p-1 rounded hover:bg-red-50 text-gray-400 hover:text-red-600"
+                                  title="Delete"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
 
                             {/* Revenue (if any) */}
@@ -450,8 +630,20 @@ export default function CRMDashboard() {
                                     <Star key={i} className="w-3 h-3 text-gray-300" />
                                   ))}
                                 </div>
-                                {/* Activity icon */}
-                                <Clock className="w-3.5 h-3.5 text-gray-400 ml-1" />
+                                {/* Move stage */}
+                                <select
+                                  className="ml-1 text-[10px] bg-transparent border border-gray-200 rounded px-1 py-0.5 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                                  value={column.id}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) => {
+                                    e.stopPropagation();
+                                    handleMoveStage(lead.id, lead.name, parseInt(e.target.value));
+                                  }}
+                                >
+                                  {pipelineColumns.map(col => (
+                                    <option key={col.id} value={col.id}>{col.name}</option>
+                                  ))}
+                                </select>
                               </div>
                               {/* Assignee avatar */}
                               <div className="w-6 h-6 rounded-full bg-teal-600 flex items-center justify-center">
@@ -528,11 +720,12 @@ export default function CRMDashboard() {
                         <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stage</th>
                         <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Revenue</th>
                         <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Probability</th>
+                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                       {leads.length === 0 ? (
-                        <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500 text-sm">No leads found</td></tr>
+                        <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500 text-sm">No leads found</td></tr>
                       ) : leads.map(lead => (
                         <tr key={lead.id} className="hover:bg-gray-50 transition-colors">
                           <td className="px-4 py-3">
@@ -568,6 +761,24 @@ export default function CRMDashboard() {
                                 />
                               </div>
                               <span className="text-xs text-gray-500">{lead.probability || 0}%</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                onClick={() => openEditModal(lead)}
+                                className="p-1.5 rounded-md hover:bg-blue-50 text-gray-400 hover:text-blue-600 transition-colors"
+                                title="Edit lead"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => setDeletingLead(lead)}
+                                className="p-1.5 rounded-md hover:bg-red-50 text-gray-400 hover:text-red-600 transition-colors"
+                                title="Delete lead"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -716,6 +927,174 @@ export default function CRMDashboard() {
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ========== EDIT LEAD MODAL ========== */}
+      {editingLead && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setEditingLead(null)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-5 border-b border-gray-200">
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Edit Lead</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Changes sync directly to Odoo</p>
+              </div>
+              <button onClick={() => setEditingLead(null)} className="p-1 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5 text-gray-500" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Lead Name *</label>
+                <input type="text" value={editForm.name || ''} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Contact Name</label>
+                  <input type="text" value={editForm.contact_name || ''} onChange={e => setEditForm(f => ({ ...f, contact_name: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Company</label>
+                  <input type="text" value={editForm.partner_name || ''} onChange={e => setEditForm(f => ({ ...f, partner_name: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                  <input type="email" value={editForm.email_from || ''} onChange={e => setEditForm(f => ({ ...f, email_from: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+                  <input type="text" value={editForm.phone || ''} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Revenue</label>
+                  <input type="number" value={editForm.expected_revenue || ''} onChange={e => setEditForm(f => ({ ...f, expected_revenue: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="0.00" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Probability %</label>
+                  <input type="number" min="0" max="100" value={editForm.probability || ''} onChange={e => setEditForm(f => ({ ...f, probability: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="50" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Stage</label>
+                  <select value={editForm.stage_id || 1} onChange={e => setEditForm(f => ({ ...f, stage_id: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                    {stages.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Description / Notes</label>
+                <textarea rows={3} value={editForm.description || ''} onChange={e => setEditForm(f => ({ ...f, description: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none" placeholder="Notes about this lead..." />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3 p-5 border-t border-gray-200 bg-gray-50 rounded-b-xl">
+              <button onClick={() => setEditingLead(null)} className="px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
+              <button onClick={handleUpdateLead} disabled={saving} className="flex items-center gap-2 px-4 py-2 text-sm text-white bg-blue-500 rounded-lg hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                {saving ? 'Saving...' : 'Save & Sync to Odoo'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========== DELETE CONFIRMATION MODAL ========== */}
+      {deletingLead && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setDeletingLead(null)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+            <div className="p-6 text-center">
+              <div className="w-14 h-14 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <AlertTriangle className="w-7 h-7 text-red-600" />
+              </div>
+              <h2 className="text-lg font-semibold text-gray-900 mb-2">Delete Lead</h2>
+              <p className="text-sm text-gray-500 mb-1">
+                Are you sure you want to delete <span className="font-semibold text-gray-900">"{deletingLead.name}"</span>?
+              </p>
+              <p className="text-xs text-red-500">
+                This will permanently remove it from Odoo. This action cannot be undone.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 p-4 border-t border-gray-200 bg-gray-50 rounded-b-xl">
+              <button onClick={() => setDeletingLead(null)} className="flex-1 px-4 py-2.5 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
+              <button onClick={handleDeleteLead} disabled={saving} className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 text-sm text-white bg-red-500 rounded-lg hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                {saving ? 'Deleting...' : 'Delete from Odoo'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========== CREATE LEAD MODAL ========== */}
+      {creatingLead && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setCreatingLead(false)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-5 border-b border-gray-200">
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Create New Lead</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Will be created in Odoo CRM</p>
+              </div>
+              <button onClick={() => setCreatingLead(false)} className="p-1 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5 text-gray-500" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Lead Name *</label>
+                <input type="text" value={createForm.name} onChange={e => setCreateForm(f => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="e.g., Enterprise Software Deal" />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Contact Name</label>
+                  <input type="text" value={createForm.contact_name} onChange={e => setCreateForm(f => ({ ...f, contact_name: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="John Doe" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Company</label>
+                  <input type="text" value={createForm.partner_name} onChange={e => setCreateForm(f => ({ ...f, partner_name: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="Acme Inc." />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                  <input type="email" value={createForm.email_from} onChange={e => setCreateForm(f => ({ ...f, email_from: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="john@example.com" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+                  <input type="text" value={createForm.phone} onChange={e => setCreateForm(f => ({ ...f, phone: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="+92-XXX-XXXXXXX" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Expected Revenue</label>
+                  <input type="number" value={createForm.expected_revenue} onChange={e => setCreateForm(f => ({ ...f, expected_revenue: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="0.00" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Probability %</label>
+                  <input type="number" min="0" max="100" value={createForm.probability} onChange={e => setCreateForm(f => ({ ...f, probability: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="10" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Description / Notes</label>
+                <textarea rows={3} value={createForm.description} onChange={e => setCreateForm(f => ({ ...f, description: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none" placeholder="Notes about this lead..." />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3 p-5 border-t border-gray-200 bg-gray-50 rounded-b-xl">
+              <button onClick={() => setCreatingLead(false)} className="px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
+              <button onClick={handleCreateLead} disabled={saving || !createForm.name.trim()} className="flex items-center gap-2 px-4 py-2 text-sm text-white bg-green-500 rounded-lg hover:bg-green-600 disabled:opacity-50 disabled:cursor-not-allowed">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                {saving ? 'Creating...' : 'Create Lead in Odoo'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========== TOAST NOTIFICATION ========== */}
+      {toast && (
+        <div className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-3 rounded-xl shadow-lg border transition-all animate-in slide-in-from-bottom-5 ${
+          toast.type === 'success' ? 'bg-green-50 border-green-200 text-green-800' : 'bg-red-50 border-red-200 text-red-800'
+        }`}>
+          {toast.type === 'success' ? <Check className="w-5 h-5 text-green-500" /> : <AlertTriangle className="w-5 h-5 text-red-500" />}
+          <span className="text-sm font-medium">{toast.message}</span>
+          <button onClick={() => setToast(null)} className="p-0.5 hover:bg-white/50 rounded"><X className="w-4 h-4" /></button>
         </div>
       )}
     </div>

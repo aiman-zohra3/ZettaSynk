@@ -1,6 +1,7 @@
 """CRM API Endpoints - Direct Odoo CRM Access"""
 from fastapi import APIRouter, HTTPException, Query
-from typing import Optional
+from pydantic import BaseModel
+from typing import Optional, Dict, Any, List
 import logging
 
 from app.services.odoo_service import get_odoo_service
@@ -23,7 +24,51 @@ LEAD_FIELDS = [
     'create_date', 'write_date', 'partner_id'
 ]
 
+# Fields that can be written to on crm.lead
+LEAD_WRITABLE_FIELDS = [
+    'name', 'contact_name', 'partner_name', 'email_from', 'phone',
+    'expected_revenue', 'probability', 'stage_id', 'description',
+    'street', 'street2', 'city', 'zip', 'website', 'function',
+    'type', 'user_id', 'team_id', 'tag_ids'
+]
+
 STAGE_FIELDS = ['name', 'sequence']
+
+
+class LeadUpdateRequest(BaseModel):
+    """Request body for updating a lead"""
+    name: Optional[str] = None
+    contact_name: Optional[str] = None
+    partner_name: Optional[str] = None
+    email_from: Optional[str] = None
+    phone: Optional[str] = None
+    expected_revenue: Optional[float] = None
+    probability: Optional[float] = None
+    stage_id: Optional[int] = None
+    description: Optional[str] = None
+    street: Optional[str] = None
+    street2: Optional[str] = None
+    city: Optional[str] = None
+    zip: Optional[str] = None
+    website: Optional[str] = None
+    function: Optional[str] = None
+
+
+class LeadCreateRequest(BaseModel):
+    """Request body for creating a lead"""
+    name: str
+    contact_name: Optional[str] = None
+    partner_name: Optional[str] = None
+    email_from: Optional[str] = None
+    phone: Optional[str] = None
+    expected_revenue: Optional[float] = 0
+    probability: Optional[float] = 10
+    stage_id: Optional[int] = None
+    description: Optional[str] = None
+    street: Optional[str] = None
+    city: Optional[str] = None
+    website: Optional[str] = None
+    function: Optional[str] = None
 
 
 def _get_client():
@@ -312,4 +357,182 @@ def get_crm_stats():
         raise
     except Exception as e:
         logger.error(f"Error fetching CRM stats: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== CRUD Operations ====================
+
+@router.get("/leads/{lead_id}")
+def get_lead(lead_id: int):
+    """Get a single lead by ID"""
+    try:
+        client = _get_client()
+        leads = client.search_read(
+            model_name='crm.lead',
+            domain=[('id', '=', lead_id)],
+            fields=LEAD_FIELDS,
+            limit=1
+        )
+        if not leads:
+            raise HTTPException(status_code=404, detail=f"Lead {lead_id} not found")
+        return {"success": True, "data": leads[0]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error fetching lead {lead_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/leads")
+def create_lead(request: LeadCreateRequest):
+    """Create a new lead in Odoo CRM"""
+    try:
+        client = _get_client()
+        values = {}
+        for field, val in request.model_dump(exclude_none=True).items():
+            if field in LEAD_WRITABLE_FIELDS:
+                values[field] = val
+
+        if 'name' not in values:
+            raise HTTPException(status_code=400, detail="Lead name is required")
+
+        new_id = client.create_record('crm.lead', values)
+
+        # Read back the created record
+        created = client.search_read(
+            model_name='crm.lead',
+            domain=[('id', '=', new_id)],
+            fields=LEAD_FIELDS,
+            limit=1
+        )
+
+        return {
+            "success": True,
+            "data": created[0] if created else {"id": new_id},
+            "message": f"Lead created successfully with ID {new_id}"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error creating lead: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/leads/{lead_id}")
+def update_lead(lead_id: int, request: LeadUpdateRequest):
+    """Update a lead in Odoo CRM - syncs directly with Odoo"""
+    try:
+        client = _get_client()
+
+        # Verify lead exists
+        existing = client.search_read(
+            model_name='crm.lead',
+            domain=[('id', '=', lead_id)],
+            fields=['id'],
+            limit=1
+        )
+        if not existing:
+            raise HTTPException(status_code=404, detail=f"Lead {lead_id} not found")
+
+        # Build update values - only include non-None fields
+        values = {}
+        for field, val in request.model_dump(exclude_none=True).items():
+            if field in LEAD_WRITABLE_FIELDS:
+                values[field] = val
+
+        if not values:
+            raise HTTPException(status_code=400, detail="No fields to update")
+
+        # Write to Odoo
+        client.write_record('crm.lead', [lead_id], values)
+
+        # Read back updated record
+        updated = client.search_read(
+            model_name='crm.lead',
+            domain=[('id', '=', lead_id)],
+            fields=LEAD_FIELDS,
+            limit=1
+        )
+
+        return {
+            "success": True,
+            "data": updated[0] if updated else {"id": lead_id},
+            "message": f"Lead {lead_id} updated successfully"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error updating lead {lead_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/leads/{lead_id}")
+def delete_lead(lead_id: int):
+    """Delete a lead from Odoo CRM - syncs directly with Odoo"""
+    try:
+        client = _get_client()
+
+        # Verify lead exists
+        existing = client.search_read(
+            model_name='crm.lead',
+            domain=[('id', '=', lead_id)],
+            fields=['id', 'name'],
+            limit=1
+        )
+        if not existing:
+            raise HTTPException(status_code=404, detail=f"Lead {lead_id} not found")
+
+        lead_name = existing[0].get('name', f'Lead {lead_id}')
+
+        # Delete from Odoo
+        client.unlink_record('crm.lead', [lead_id])
+
+        return {
+            "success": True,
+            "message": f"Lead '{lead_name}' (ID: {lead_id}) deleted successfully"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting lead {lead_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/leads/{lead_id}/stage")
+def move_lead_stage(lead_id: int, stage_id: int = Query(..., description="Target stage ID")):
+    """Move a lead to a different pipeline stage"""
+    try:
+        client = _get_client()
+
+        # Verify lead exists
+        existing = client.search_read(
+            model_name='crm.lead',
+            domain=[('id', '=', lead_id)],
+            fields=['id', 'name', 'stage_id'],
+            limit=1
+        )
+        if not existing:
+            raise HTTPException(status_code=404, detail=f"Lead {lead_id} not found")
+
+        # Verify stage exists
+        stage = client.search_read(
+            model_name='crm.stage',
+            domain=[('id', '=', stage_id)],
+            fields=['name'],
+            limit=1
+        )
+        if not stage:
+            raise HTTPException(status_code=404, detail=f"Stage {stage_id} not found")
+
+        # Update stage
+        client.write_record('crm.lead', [lead_id], {'stage_id': stage_id})
+
+        return {
+            "success": True,
+            "message": f"Lead '{existing[0]['name']}' moved to stage '{stage[0]['name']}'"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error moving lead {lead_id} to stage {stage_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))

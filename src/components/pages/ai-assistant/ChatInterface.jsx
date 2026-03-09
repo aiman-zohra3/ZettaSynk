@@ -65,14 +65,6 @@ export function ChatInterface() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const mockResponses = {
-    "sales": "Today's sales are performing exceptionally well! We've generated $47,500 in revenue so far, which is 15% above our daily target. Top performing products include Enterprise Software Licenses and Professional Services.",
-    "inventory": "Current inventory status shows 5 items requiring attention: ESL-001 (20 units, below reorder level), SAS-005 (5 units, critical), and 3 others. I recommend immediate restocking for ESL-001 as demand has increased 40% this quarter.",
-    "revenue": "This month's revenue summary: $1,380,000 total (↑12% vs last month). Software category leads at $450,000, followed by Services at $320,000. We're on track to exceed Q4 targets by 8%.",
-    "customer": "Customer analysis reveals positive trends: 87% retention rate (↑8% vs last quarter), average customer value increased to $5,640, and customer satisfaction scores improved to 4.3/5.",
-    "default": "I've analyzed your request. Based on current data patterns, I recommend focusing on customer retention strategies and inventory optimization for maximum impact on revenue growth."
-  };
-
   const sendMessage = async (message) => {
     if (!message.trim()) return;
 
@@ -119,17 +111,24 @@ export function ChatInterface() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let accumulatedMessage = '';
+      let sseBuffer = ''; // Buffer for partial SSE lines across TCP chunks
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        const chunk = decoder.decode(value, { stream: true });
-        const lines = chunk.split('\n').filter(line => line.trim() !== '');
+        sseBuffer += decoder.decode(value, { stream: true });
 
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const data = line.slice(6);
+        // Split on double newline (SSE event boundary)
+        const parts = sseBuffer.split('\n\n');
+        // Keep last part — may be incomplete
+        sseBuffer = parts.pop() || '';
+
+        for (const part of parts) {
+          const lines = part.split('\n');
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const data = line.slice(6).trim();
             if (data === '[DONE]') continue;
 
             try {
@@ -163,29 +162,47 @@ export function ChatInterface() {
         }
       }
 
+      // Process any remaining buffer
+      if (sseBuffer.trim()) {
+        const lines = sseBuffer.split('\n');
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const data = line.slice(6).trim();
+          if (data === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed.content) {
+              accumulatedMessage += parsed.content;
+              setMessages(prev =>
+                prev.map(msg =>
+                  msg.id === aiMessageId
+                    ? { ...msg, message: accumulatedMessage }
+                    : msg
+                )
+              );
+            }
+          } catch (e) { /* skip */ }
+        }
+      }
+
       setLoading(false);
     } catch (error) {
       console.error('Error sending message:', error);
       
-      // Fallback to mock response if API fails
-      let fallbackResponse = mockResponses.default;
-      const messageLower = message.toLowerCase();
-      
-      if (messageLower.includes('sales') || messageLower.includes('today')) {
-        fallbackResponse = mockResponses.sales;
-      } else if (messageLower.includes('inventory') || messageLower.includes('stock')) {
-        fallbackResponse = mockResponses.inventory;
-      } else if (messageLower.includes('revenue') || messageLower.includes('summary')) {
-        fallbackResponse = mockResponses.revenue;
-      } else if (messageLower.includes('customer') || messageLower.includes('churn')) {
-        fallbackResponse = mockResponses.customer;
-      }
+      // Show clear error message — no mock/fake responses
+      const errorMsg = `❌ **Error:** Failed to get AI response.\n\n` +
+        `This could be due to:\n` +
+        `- Backend server not running (port 8000)\n` +
+        `- LLM API credits exhausted (402)\n` +
+        `- Network connectivity issue\n\n` +
+        `**Technical detail:** ${error.message}\n\n` +
+        `Please check the backend terminal logs for detailed diagnostics.`;
 
-      // Update the AI message with fallback
+      // Update the AI message with error
       setMessages(prev => 
         prev.map(msg => 
           msg.id === aiMessageId 
-            ? { ...msg, message: `⚠️ Using offline mode: ${fallbackResponse}` }
+            ? { ...msg, message: errorMsg }
             : msg
         )
       );
