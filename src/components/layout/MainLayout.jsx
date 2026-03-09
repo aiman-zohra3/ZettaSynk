@@ -35,7 +35,7 @@ const navigation = [
   { name: 'AI Assistant', href: '/ai-assistant', icon: MessageSquare, category: 'main' },
   { name: 'CRM', href: '/crm', icon: Building2, category: 'main' },
   { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main' },
-  { name: 'Inventory', href: '/inventory', icon: Package, category: 'coming_soon', comingSoon: true },
+  { name: 'Inventory', href: '/inventory', icon: Package, category: 'main' },
   { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
   { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'coming_soon', comingSoon: true },
   { name: 'ERP System', href: '/erp', icon: Database, category: 'coming_soon', comingSoon: true },
