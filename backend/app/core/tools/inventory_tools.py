@@ -1,11 +1,11 @@
 """
 Inventory MCP Tool Definitions & Executor
-Covers: Stock levels, Warehouses, Transfers, Products
+Covers: Stock levels, Warehouses, Transfers (Receipts/Deliveries), Products, Stock moves
 Odoo models: stock.quant, stock.picking, stock.move, product.product,
              stock.warehouse, stock.location, stock.picking.type
 
-IMPORTANT:  Odoo v19 saas-19.2 - stock.move has NO 'name' field. Use 'reference'.
-            Product types: consu=Goods, service=Service, combo=Combo.
+IMPORTANT:  Odoo v19 saas-19.2 — stock.move has NO 'name' field. Use 'reference'.
+            Product types: consu=Goods, service=Service, combo=Combo (NOT 'product'/'storable').
 """
 
 import json
@@ -19,6 +19,7 @@ if not logger.handlers:
     logger.addHandler(_h)
     logger.propagate = False
 
+# ─── Tool Definitions ─────────────────────────────────────────────────────────
 
 INVENTORY_TOOL_DEFINITIONS = [
     {
@@ -35,6 +36,10 @@ INVENTORY_TOOL_DEFINITIONS = [
                     "search": {
                         "type": "string",
                         "description": "Search by product name"
+                    },
+                    "warehouse": {
+                        "type": "string",
+                        "description": "Filter by warehouse name"
                     },
                     "limit": {
                         "type": "integer",
@@ -63,7 +68,7 @@ INVENTORY_TOOL_DEFINITIONS = [
                     },
                     "state": {
                         "type": "string",
-                        "description": "Filter by state: draft, waiting, confirmed, assigned, done, cancel"
+                        "description": "Filter by state: 'draft', 'waiting', 'confirmed', 'assigned', 'done', 'cancel'"
                     },
                     "search": {
                         "type": "string",
@@ -99,7 +104,7 @@ INVENTORY_TOOL_DEFINITIONS = [
         "function": {
             "name": "inventory_get_stats",
             "description": (
-                "Get inventory statistics: total products, total stock value, "
+                "Get inventory statistics: total products, total stock value, low-stock items, "
                 "pending deliveries, pending receipts, total warehouses."
             ),
             "parameters": {
@@ -140,22 +145,23 @@ INVENTORY_TOOL_DEFINITIONS = [
             "name": "inventory_create_transfer",
             "description": (
                 "Create a new stock transfer (receipt or delivery order) in Odoo. "
-                "Use when the user wants to create a new receipt or delivery."
+                "Use ONLY for actual receipts from vendors or deliveries to customers. "
+                "Do NOT use this to adjust stock quantities — use inventory_update_quantity instead."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "type": {
                         "type": "string",
-                        "description": "Transfer type: 'incoming' (receipt) or 'outgoing' (delivery)"
+                        "description": "Transfer type: 'incoming' (receipt from vendor) or 'outgoing' (delivery to customer). Do NOT use 'internal'."
                     },
                     "partner_id": {
                         "type": "integer",
-                        "description": "Contact/partner ID"
+                        "description": "Contact/partner ID for vendor (receipt) or customer (delivery)"
                     },
                     "origin": {
                         "type": "string",
-                        "description": "Source document reference"
+                        "description": "Source document reference (e.g. PO number)"
                     },
                     "products": {
                         "type": "array",
@@ -234,13 +240,45 @@ INVENTORY_TOOL_DEFINITIONS = [
             }
         }
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "inventory_update_quantity",
+            "description": (
+                "Directly set or adjust a product's on-hand stock quantity. "
+                "Use this when the user asks to change, set, update, or adjust stock/quantity levels. "
+                "This is the PREFERRED way to change stock quantities — do NOT use create_transfer for this."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "product_id": {
+                        "type": "integer",
+                        "description": "Product ID. Use inventory_get_products to find it first."
+                    },
+                    "new_quantity": {
+                        "type": "number",
+                        "description": "The new on-hand quantity to set (absolute value, not a delta)"
+                    }
+                },
+                "required": ["product_id", "new_quantity"]
+            }
+        }
+    },
 ]
 
+# ─── Read field sets ───────────────────────────────────────────────────────────
 
 _PICKING_FIELDS = [
     'name', 'partner_id', 'picking_type_id', 'scheduled_date', 'date_done',
     'state', 'origin', 'move_ids', 'location_id', 'location_dest_id',
     'priority', 'user_id', 'note', 'move_type',
+]
+
+_MOVE_FIELDS = [
+    'product_id', 'product_uom_qty', 'quantity', 'state',
+    'picking_id', 'location_id', 'location_dest_id', 'date',
+    'reference', 'description_picking', 'picking_type_id', 'origin',
 ]
 
 _PRODUCT_FIELDS = [
@@ -264,13 +302,67 @@ _STATE_LABELS = {
 _TYPE_LABELS = {'consu': 'Goods', 'service': 'Service', 'combo': 'Combo'}
 
 
+# ─── Executor ─────────────────────────────────────────────────────────────────
+
+async def execute_inventory_tool(tool_name: str, arguments: dict, client, **kwargs) -> dict:
+    """
+    Execute any Inventory tool. Called by the central dispatcher.
+    `client` is the OdooClient instance (may be None if Odoo is disconnected).
+    """
+    logger.info(f"▶ execute_inventory_tool: {tool_name} | args={json.dumps(arguments, default=str)}")
+
+    if not client:
+        logger.error(f"❌ {tool_name}: Odoo client is None — not connected")
+        return {"error": "Odoo not connected"}
+
+    try:
+        if tool_name == "inventory_get_stock_levels":
+            return await _inventory_get_stock_levels(arguments, client)
+
+        elif tool_name == "inventory_get_transfers":
+            return await _inventory_get_transfers(arguments, client)
+
+        elif tool_name == "inventory_get_warehouses":
+            return await _inventory_get_warehouses(client)
+
+        elif tool_name == "inventory_get_stats":
+            return await _inventory_get_stats(client)
+
+        elif tool_name == "inventory_get_products":
+            return await _inventory_get_products(arguments, client)
+
+        elif tool_name == "inventory_create_transfer":
+            return await _inventory_create_transfer(arguments, client)
+
+        elif tool_name == "inventory_validate_transfer":
+            return await _inventory_validate_transfer(arguments, client)
+
+        elif tool_name == "inventory_create_product":
+            return await _inventory_create_product(arguments, client)
+
+        elif tool_name == "inventory_update_quantity":
+            return await _inventory_update_quantity(arguments, client)
+
+        else:
+            return {"error": f"Unknown inventory tool: {tool_name}"}
+
+    except Exception as e:
+        import traceback
+        logger.error(f"❌ {tool_name} exception: {e}\n{traceback.format_exc()}")
+        return {"error": str(e)}
+
+
+# ─── Helper ────────────────────────────────────────────────────────────────────
+
 def _m2o(val):
+    """Format many2one: [id, name] → 'name'  |  False → None"""
     if isinstance(val, (list, tuple)) and len(val) == 2:
         return val[1]
     return val if val else None
 
 
 def _m2o_id(val):
+    """Extract ID from many2one: [id, name] → id  |  False → None"""
     if isinstance(val, (list, tuple)) and len(val) >= 1:
         return val[0]
     return val if val else None
@@ -311,44 +403,15 @@ def _format_product(p):
     }
 
 
-async def execute_inventory_tool(tool_name, arguments, client, **kwargs):
-    """Execute any Inventory tool. Called by the central dispatcher."""
-    logger.info("execute_inventory_tool: %s | args=%s", tool_name, json.dumps(arguments, default=str))
+# ─── Individual Handlers ──────────────────────────────────────────────────────
 
-    if not client:
-        logger.error("%s: Odoo client is None", tool_name)
-        return {"error": "Odoo not connected"}
-
-    try:
-        if tool_name == "inventory_get_stock_levels":
-            return await _get_stock_levels(arguments, client)
-        elif tool_name == "inventory_get_transfers":
-            return await _get_transfers(arguments, client)
-        elif tool_name == "inventory_get_warehouses":
-            return await _get_warehouses(client)
-        elif tool_name == "inventory_get_stats":
-            return await _get_stats(client)
-        elif tool_name == "inventory_get_products":
-            return await _get_products(arguments, client)
-        elif tool_name == "inventory_create_transfer":
-            return await _create_transfer(arguments, client)
-        elif tool_name == "inventory_validate_transfer":
-            return await _validate_transfer(arguments, client)
-        elif tool_name == "inventory_create_product":
-            return await _create_product(arguments, client)
-        else:
-            return {"error": "Unknown inventory tool: " + tool_name}
-    except Exception as exc:
-        import traceback
-        logger.error("%s exception: %s\n%s", tool_name, exc, traceback.format_exc())
-        return {"error": str(exc)}
-
-
-async def _get_stock_levels(args, client):
+async def _inventory_get_stock_levels(args: dict, client) -> dict:
+    """Get stock quants (on-hand stock per product per location)."""
     domain = []
     limit = min(args.get("limit", 10), 50)
 
     if args.get("search"):
+        # Search products first, then filter quants
         prods = client.search_read(
             "product.product",
             [("name", "ilike", args["search"])],
@@ -357,9 +420,10 @@ async def _get_stock_levels(args, client):
         )
         prod_ids = [p["id"] for p in prods]
         if not prod_ids:
-            return {"quants": [], "total": 0, "message": "No products matching '%s'" % args["search"]}
+            return {"quants": [], "total": 0, "message": f"No products matching '{args['search']}'"}
         domain.append(("product_id", "in", prod_ids))
 
+    # Only internal locations
     domain.append(("location_id.usage", "=", "internal"))
 
     total = client.search_count("stock.quant", domain)
@@ -380,14 +444,16 @@ async def _get_stock_levels(args, client):
             "incoming_date": str(q.get("in_date") or ""),
         })
 
-    logger.info("stock_levels: %d quants of %d total", len(result), total)
+    logger.info(f"✅ stock_levels: {len(result)} quants of {total} total")
     return {"quants": result, "total": total}
 
 
-async def _get_transfers(args, client):
+async def _inventory_get_transfers(args: dict, client) -> dict:
+    """Get stock pickings filtered by type and state."""
     domain = []
     limit = min(args.get("limit", 10), 50)
 
+    # Filter by type code (incoming/outgoing/internal)
     type_code = args.get("type")
     if type_code:
         pick_types = client.search_read(
@@ -412,17 +478,22 @@ async def _get_transfers(args, client):
     )
 
     result = [_format_picking(p) for p in picks]
-    type_label = {'incoming': 'receipts', 'outgoing': 'deliveries', 'internal': 'internal transfers'}.get(type_code, 'transfers')
-    logger.info("transfers: %d %s of %d total", len(result), type_label, total)
+
+    type_label = {
+        'incoming': 'receipts', 'outgoing': 'deliveries', 'internal': 'internal transfers'
+    }.get(type_code, 'transfers')
+    logger.info(f"✅ transfers: {len(result)} {type_label} of {total} total")
     return {"transfers": result, "total": total, "type": type_code or "all"}
 
 
-async def _get_warehouses(client):
+async def _inventory_get_warehouses(client) -> dict:
+    """Get all warehouses."""
     warehouses = client.search_read(
         "stock.warehouse", [],
         fields=["name", "code", "partner_id"],
         order="name asc",
     )
+
     result = []
     for w in warehouses:
         result.append({
@@ -432,23 +503,27 @@ async def _get_warehouses(client):
             "address": _m2o(w.get("partner_id")),
         })
 
+    # Also get locations
     locations = client.search_read(
         "stock.location", [("usage", "in", ["internal", "transit"])],
         fields=["name", "complete_name", "usage"],
         order="complete_name asc",
     )
     loc_list = [
-        {"id": loc["id"], "name": loc.get("complete_name") or loc.get("name"), "usage": loc.get("usage")}
-        for loc in locations
+        {"id": l["id"], "name": l.get("complete_name") or l.get("name"), "usage": l.get("usage")}
+        for l in locations
     ]
 
-    logger.info("warehouses: %d warehouses, %d locations", len(result), len(loc_list))
+    logger.info(f"✅ warehouses: {len(result)} warehouses, {len(loc_list)} locations")
     return {"warehouses": result, "locations": loc_list}
 
 
-async def _get_stats(client):
+async def _inventory_get_stats(client) -> dict:
+    """Get inventory overview statistics."""
+    # Total products
     total_products = client.search_count("product.product", [("active", "=", True)])
 
+    # Receipts
     total_receipts = 0
     pending_receipts = 0
     pick_types_in = client.search_read("stock.picking.type", [("code", "=", "incoming")], fields=["id"])
@@ -460,6 +535,7 @@ async def _get_stats(client):
             ("state", "not in", ["done", "cancel"]),
         ])
 
+    # Deliveries
     total_deliveries = 0
     pending_deliveries = 0
     pick_types_out = client.search_read("stock.picking.type", [("code", "=", "outgoing")], fields=["id"])
@@ -471,8 +547,10 @@ async def _get_stats(client):
             ("state", "not in", ["done", "cancel"]),
         ])
 
+    # Warehouses
     total_warehouses = client.search_count("stock.warehouse", [])
 
+    # Stock value
     products = client.search_read(
         "product.product",
         [("active", "=", True), ("qty_available", ">", 0)],
@@ -492,11 +570,12 @@ async def _get_stats(client):
         "total_warehouses": total_warehouses,
         "total_stock_value": round(total_stock_value, 2),
     }
-    logger.info("stats: %s", json.dumps(stats))
+    logger.info(f"✅ stats: {json.dumps(stats)}")
     return stats
 
 
-async def _get_products(args, client):
+async def _inventory_get_products(args: dict, client) -> dict:
+    """Get products with inventory info."""
     domain = [("active", "=", True)]
     limit = min(args.get("limit", 10), 50)
 
@@ -512,24 +591,26 @@ async def _get_products(args, client):
     )
 
     result = [_format_product(p) for p in prods]
-    logger.info("products: %d of %d total", len(result), total)
+    logger.info(f"✅ products: {len(result)} of {total} total")
     return {"products": result, "total": total}
 
 
-async def _create_transfer(args, client):
+async def _inventory_create_transfer(args: dict, client) -> dict:
+    """Create a new receipt or delivery order."""
     transfer_type = args.get("type", "incoming")
     products = args.get("products", [])
 
     if not products:
         return {"error": "At least one product is required"}
 
+    # Find picking type
     pick_types = client.search_read(
         "stock.picking.type",
         [("code", "=", transfer_type)],
         fields=["id", "name", "default_location_src_id", "default_location_dest_id"],
     )
     if not pick_types:
-        return {"error": "No picking type found for code '%s'" % transfer_type}
+        return {"error": f"No picking type found for code '{transfer_type}'"}
 
     pick_type = pick_types[0]
 
@@ -544,10 +625,12 @@ async def _create_transfer(args, client):
     if args.get("origin"):
         vals["origin"] = args["origin"]
 
+    # Create the picking
     picking_id = client.execute_method("stock.picking", "create", [vals])
     if isinstance(picking_id, list):
         picking_id = picking_id[0]
 
+    # Add move lines
     for prod in products:
         move_vals = {
             "picking_id": picking_id,
@@ -558,59 +641,101 @@ async def _create_transfer(args, client):
         }
         client.execute_method("stock.move", "create", [move_vals])
 
+    # Re-read the created picking
     created = client.search_read(
         "stock.picking", [("id", "=", picking_id)], fields=_PICKING_FIELDS
     )
     result = _format_picking(created[0]) if created else {"id": picking_id}
 
     type_label = "Receipt" if transfer_type == "incoming" else "Delivery Order"
-    logger.info("Created %s: id=%d", type_label, picking_id)
-    return {"message": "%s created successfully" % type_label, "transfer": result}
+    logger.info(f"✅ Created {type_label}: id={picking_id}")
+    return {
+        "message": f"{type_label} created successfully",
+        "transfer": result,
+    }
 
 
-async def _validate_transfer(args, client):
+async def _inventory_validate_transfer(args: dict, client) -> dict:
+    """Validate (complete) a stock transfer."""
     picking_id = args.get("picking_id")
     if not picking_id:
         return {"error": "picking_id is required"}
 
+    # Read current state
     picks = client.search_read(
         "stock.picking", [("id", "=", picking_id)],
         fields=["state", "name", "move_ids"],
     )
     if not picks:
-        return {"error": "Transfer %d not found" % picking_id}
+        return {"error": f"Transfer {picking_id} not found"}
 
     pick = picks[0]
     if pick["state"] == "done":
-        return {"message": "%s is already done" % pick["name"]}
+        return {"message": f"{pick['name']} is already done"}
     if pick["state"] == "cancel":
-        return {"error": "%s is cancelled and cannot be validated" % pick["name"]}
+        return {"error": f"{pick['name']} is cancelled and cannot be validated"}
 
+    # Confirm if still draft
     if pick["state"] == "draft":
         client.execute_method("stock.picking", "action_confirm", [picking_id])
 
+    # Set done quantities = demand for all moves
     if pick.get("move_ids"):
         moves = client.search_read(
             "stock.move", [("id", "in", pick["move_ids"])],
             fields=["id", "product_uom_qty"],
         )
         for m in moves:
-            client.execute_method(
-                "stock.move", "write", [m["id"]], {"quantity": m["product_uom_qty"]}
+            client.write_record(
+                "stock.move", [m["id"]], {"quantity": m["product_uom_qty"]}
             )
 
-    client.execute_method("stock.picking", "button_validate", [picking_id])
+    # Validate — button_validate may return a wizard action in Odoo v19
+    try:
+        result = client.execute_method("stock.picking", "button_validate", [picking_id])
 
+        # If button_validate returns a wizard (dict with res_model), process it
+        if isinstance(result, dict) and result.get("res_model"):
+            wizard_model = result["res_model"]
+            wizard_id = result.get("res_id")
+            context = result.get("context", {})
+            logger.info(f"🧙 Wizard returned: {wizard_model} id={wizard_id}, context keys={list(context.keys()) if context else []}")
+
+            if wizard_id:
+                # Execute the wizard's process method (e.g. stock.immediate.transfer → process)
+                client.execute_method(wizard_model, "process", [wizard_id])
+            else:
+                # Create and process the wizard with the provided context
+                new_wizard_id = client._execute(wizard_model, "create", [{}], context=context)
+                if isinstance(new_wizard_id, list):
+                    new_wizard_id = new_wizard_id[0]
+                client._execute(wizard_model, "process", [new_wizard_id], context=context)
+    except Exception as e:
+        logger.warning(f"⚠️ button_validate exception (may be OK): {e}")
+        # Sometimes the validation still works despite an exception
+        pass
+
+    # Re-read to check actual state
     updated = client.search_read(
         "stock.picking", [("id", "=", picking_id)], fields=_PICKING_FIELDS,
     )
     result = _format_picking(updated[0]) if updated else {"id": picking_id}
 
-    logger.info("Validated transfer: %s", pick["name"])
-    return {"message": "%s validated successfully" % pick["name"], "transfer": result}
+    # Check if it actually got validated
+    actual_state = updated[0].get("state") if updated else "unknown"
+    if actual_state == "done":
+        logger.info(f"✅ Validated transfer: {pick['name']}")
+        return {"message": f"{pick['name']} validated successfully", "transfer": result}
+    else:
+        logger.warning(f"⚠️ Transfer {pick['name']} state is '{actual_state}' after validation attempt")
+        return {
+            "message": f"{pick['name']} validation attempted but state is '{actual_state}'. You may need to validate it manually in Odoo.",
+            "transfer": result,
+        }
 
 
-async def _create_product(args, client):
+async def _inventory_create_product(args: dict, client) -> dict:
+    """Create a new product."""
     name = args.get("name")
     if not name:
         return {"error": "Product name is required"}
@@ -631,10 +756,134 @@ async def _create_product(args, client):
     if isinstance(product_id, list):
         product_id = product_id[0]
 
+    # Read back
     created = client.search_read(
         "product.product", [("id", "=", product_id)], fields=_PRODUCT_FIELDS,
     )
     result = _format_product(created[0]) if created else {"id": product_id}
 
-    logger.info("Created product: %s (id=%d)", name, product_id)
-    return {"message": "Product '%s' created successfully" % name, "product": result}
+    logger.info(f"✅ Created product: {name} (id={product_id})")
+    return {"message": f"Product '{name}' created successfully", "product": result}
+
+
+async def _inventory_update_quantity(args: dict, client) -> dict:
+    """Directly set a product's on-hand quantity using stock.quant."""
+    product_id = args.get("product_id")
+    new_quantity = args.get("new_quantity")
+
+    if not product_id:
+        return {"error": "product_id is required. Use inventory_get_products to find it."}
+    if new_quantity is None:
+        return {"error": "new_quantity is required"}
+
+    # Verify product exists
+    products = client.search_read(
+        "product.product", [("id", "=", product_id)],
+        fields=["name", "qty_available"], limit=1,
+    )
+    if not products:
+        return {"error": f"Product {product_id} not found"}
+
+    product = products[0]
+    old_qty = product.get("qty_available", 0)
+
+    # Find the main stock location (WH/Stock)
+    warehouses = client.search_read(
+        "stock.warehouse", [], fields=["lot_stock_id"], limit=1,
+    )
+    if not warehouses:
+        return {"error": "No warehouse found"}
+
+    stock_location_id = _m2o_id(warehouses[0].get("lot_stock_id"))
+    if not stock_location_id:
+        return {"error": "Could not determine stock location"}
+
+    # Find or create the quant
+    quants = client.search_read(
+        "stock.quant",
+        [("product_id", "=", product_id), ("location_id", "=", stock_location_id)],
+        fields=["id", "quantity", "inventory_quantity"],
+        limit=1,
+    )
+
+    try:
+        if quants:
+            # Update existing quant: set inventory_quantity then apply
+            quant_id = quants[0]["id"]
+            client.write_record("stock.quant", [quant_id], {
+                "inventory_quantity": new_quantity,
+            })
+            # Apply the inventory adjustment
+            client.execute_method("stock.quant", "action_apply_inventory", [quant_id])
+            logger.info(f"✅ Updated quant {quant_id}: {old_qty} → {new_quantity}")
+        else:
+            # Create a new quant with the desired quantity
+            quant_id = client.create_record("stock.quant", {
+                "product_id": product_id,
+                "location_id": stock_location_id,
+                "inventory_quantity": new_quantity,
+            })
+            client.execute_method("stock.quant", "action_apply_inventory", [quant_id])
+            logger.info(f"✅ Created quant {quant_id} with qty={new_quantity}")
+    except Exception as e:
+        logger.warning(f"⚠️ stock.quant approach failed: {e}, trying alternative...")
+        # Fallback: create an incoming transfer and validate it
+        diff = new_quantity - old_qty
+        if diff <= 0:
+            return {"error": f"Cannot reduce stock via transfer. Current: {old_qty}, requested: {new_quantity}. Please adjust manually in Odoo."}
+
+        # Create receipt for the difference
+        pick_types = client.search_read(
+            "stock.picking.type", [("code", "=", "incoming")],
+            fields=["id", "default_location_src_id", "default_location_dest_id"],
+        )
+        if not pick_types:
+            return {"error": "No incoming picking type found"}
+
+        pt = pick_types[0]
+        picking_id = client.execute_method("stock.picking", "create", [{
+            "picking_type_id": pt["id"],
+            "location_id": _m2o_id(pt.get("default_location_src_id")) or False,
+            "location_dest_id": _m2o_id(pt.get("default_location_dest_id")) or False,
+            "origin": "AI Stock Adjustment",
+        }])
+        if isinstance(picking_id, list):
+            picking_id = picking_id[0]
+
+        client.execute_method("stock.move", "create", [{
+            "picking_id": picking_id,
+            "product_id": product_id,
+            "product_uom_qty": diff,
+            "location_id": _m2o_id(pt.get("default_location_src_id")) or False,
+            "location_dest_id": _m2o_id(pt.get("default_location_dest_id")) or False,
+        }])
+
+        # Confirm
+        client.execute_method("stock.picking", "action_confirm", [picking_id])
+
+        # Set done quantities
+        pick = client.search_read("stock.picking", [("id", "=", picking_id)], fields=["move_ids"])[0]
+        if pick.get("move_ids"):
+            moves = client.search_read("stock.move", [("id", "in", pick["move_ids"])], fields=["id", "product_uom_qty"])
+            for m in moves:
+                client.write_record("stock.move", [m["id"]], {"quantity": m["product_uom_qty"]})
+
+        # Validate
+        client.execute_method("stock.picking", "button_validate", [picking_id])
+        logger.info(f"✅ Fallback: Created + validated receipt {picking_id} for +{diff} units")
+
+    # Re-check the actual stock level
+    updated_products = client.search_read(
+        "product.product", [("id", "=", product_id)],
+        fields=["name", "qty_available"], limit=1,
+    )
+    final_qty = updated_products[0].get("qty_available", 0) if updated_products else "unknown"
+
+    return {
+        "success": True,
+        "message": f"Stock for '{product['name']}' updated: {old_qty} → {final_qty}",
+        "product_id": product_id,
+        "product_name": product["name"],
+        "previous_quantity": old_qty,
+        "new_quantity": final_qty,
+    }

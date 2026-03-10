@@ -36,17 +36,17 @@ const navigation = [
   { name: 'CRM', href: '/crm', icon: Building2, category: 'main' },
   { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main' },
   { name: 'Inventory', href: '/inventory', icon: Package, category: 'main' },
-  { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
+  // { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
   { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'coming_soon', comingSoon: true },
-  { name: 'ERP System', href: '/erp', icon: Database, category: 'coming_soon', comingSoon: true },
+  // { name: 'ERP System', href: '/erp', icon: Database, category: 'coming_soon', comingSoon: true },
   { name: 'Finance', href: '/finance', icon: DollarSign, category: 'coming_soon', comingSoon: true },
-  { name: 'HR', href: '/hr', icon: UserCheck, category: 'coming_soon', comingSoon: true },
-  { name: 'Anomalies', href: '/anomalies', icon: AlertTriangle, category: 'coming_soon', comingSoon: true },
-  { name: 'Workflows', href: '/workflows', icon: Activity, category: 'coming_soon', comingSoon: true },
+  { name: 'HR', href: '/hr', icon: UserCheck, category: 'main' },
+  // { name: 'Anomalies', href: '/anomalies', icon: AlertTriangle, category: 'coming_soon', comingSoon: true },
+  // { name: 'Workflows', href: '/workflows', icon: Activity, category: 'coming_soon', comingSoon: true },
 ];
 
 const adminNavigation = [
-  { name: 'Connectors', href: '/admin/connectors', icon: Settings },
+  { name: 'Connector', href: '/admin/connectors', icon: Settings },
   { name: 'Users', href: '/admin/users', icon: Users },
   { name: 'Settings', href: '/admin/settings', icon: Shield },
   { name: 'Logs', href: '/admin/logs', icon: Activity },

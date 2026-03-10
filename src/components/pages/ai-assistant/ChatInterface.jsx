@@ -10,20 +10,24 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 const quickQuestions = [
+  // CRM
   "Show me CRM pipeline overview",
   "How many leads do I have?",
-  "Show leads in the Qualified stage",
-  "List all contacts/customers",
-  "What's my conversion rate?",
-  "Show revenue by pipeline stage",
-  "Who are my won deals?",
-  "Show me latest CRM leads",
+  // Sales
+  "Show me all sales orders",
+  "What are my top selling products?",
+  // Inventory
+  "Show current stock levels",
+  "List all warehouse transfers",
+  // HR
+  "How many employees do we have?",
+  "Show departments and headcount",
 ];
 
 const aiInsights = [
   {
     title: "MCP Connected",
-    insight: "Live connection to Odoo v19 via Model Context Protocol. Real-time CRM data access enabled.",
+    insight: "Live connection to Odoo v19 via Model Context Protocol. Real-time ERP data access enabled.",
     confidence: 100,
     category: "system"
   },
@@ -34,8 +38,8 @@ const aiInsights = [
     category: "ai"
   },
   {
-    title: "CRM Tools",
-    insight: "7 MCP tools available: leads, contacts, pipeline stats, stages, search, count, RAG.",
+    title: "4 Modules Live",
+    insight: "CRM, Sales, Inventory & HR — 30 MCP tools for leads, orders, stock, employees & more.",
     confidence: 100,
     category: "tools"
   },
@@ -51,7 +55,7 @@ export function ChatInterface() {
   const [messages, setMessages] = useState([
     {
       id: 1,
-      message: "Hello! I'm your AI assistant powered by **MCP (Model Context Protocol)**. I can query your **Odoo CRM** in real-time to help you analyze leads, contacts, pipeline data, and more. What would you like to know?",
+      message: "Hello! I'm your AI assistant powered by **MCP (Model Context Protocol)**. I can query your **Odoo ERP** in real-time across multiple modules:\n\n- **CRM**: Leads, pipeline, contacts & stages\n- **Sales**: Orders, quotations, products & customers\n- **Inventory**: Stock levels, warehouses & transfers\n- **HR**: Employees, departments & job positions\n\nWhat would you like to know?",
       type: 'assistant',
       timestamp: new Date().toISOString(),
     }

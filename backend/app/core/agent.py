@@ -27,312 +27,62 @@ if not logger.handlers:
     logger.addHandler(_handler)
     logger.propagate = False  # avoid duplicate logs
 
-# Legacy inline list kept only so the file continues to parse — no longer used.
-# All tool definitions now live in app/core/tools/ (per-platform files).
-_LEGACY_CRM_TOOLS_STUB = [
-    {
-        "type": "function",
-        "function": {
-            "name": "crm_get_leads",
-            "description": "Search and retrieve CRM leads/opportunities from Odoo. Use this when the user asks about leads, pipeline, deals, opportunities, or sales prospects.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "search": {
-                        "type": "string",
-                        "description": "Optional search term to filter leads by name, contact, or company"
-                    },
-                    "stage": {
-                        "type": "string",
-                        "description": "Filter by pipeline stage: 'New', 'Qualified', 'Proposition', 'Won'"
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Max number of leads to return (default 10, max 50)",
-                        "default": 10
-                    }
-                },
-                "required": []
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "crm_get_contacts",
-            "description": "Search and retrieve contacts/partners from Odoo. Use this when the user asks about customers, contacts, companies, or partners.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "search": {
-                        "type": "string",
-                        "description": "Search term to filter contacts by name or email"
-                    },
-                    "is_company": {
-                        "type": "boolean",
-                        "description": "Filter by company (true) or individual (false)"
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Max number of contacts to return (default 10)",
-                        "default": 10
-                    }
-                },
-                "required": []
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "crm_get_pipeline_stats",
-            "description": "Get CRM pipeline statistics including total leads, contacts, revenue by stage, conversion rate. Use this when the user asks for a summary, overview, KPIs, or statistics of the CRM.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": []
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "crm_get_stages",
-            "description": "Get CRM pipeline stages with lead counts and revenue per stage. Use this when the user asks about pipeline stages, funnel breakdown, or stage distribution.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": []
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "odoo_search_records",
-            "description": "Search any Odoo model directly. Use this for advanced queries or models not covered by other tools (e.g., products, invoices, sales orders). Common models: 'res.partner', 'crm.lead', 'product.product', 'sale.order', 'account.move'.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "model": {
-                        "type": "string",
-                        "description": "Odoo model name, e.g. 'crm.lead', 'res.partner', 'product.product'"
-                    },
-                    "domain": {
-                        "type": "array",
-                        "description": "Odoo domain filter as a list of tuples, e.g. [['stage_id.name', '=', 'Won']]",
-                        "items": {}
-                    },
-                    "fields": {
-                        "type": "array",
-                        "description": "List of field names to return",
-                        "items": {"type": "string"}
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Max records to return",
-                        "default": 10
-                    }
-                },
-                "required": ["model"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "odoo_count_records",
-            "description": "Count records in any Odoo model matching a filter. Use this when the user asks 'how many' or wants totals/counts.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "model": {
-                        "type": "string",
-                        "description": "Odoo model name, e.g. 'crm.lead', 'res.partner'"
-                    },
-                    "domain": {
-                        "type": "array",
-                        "description": "Odoo domain filter",
-                        "items": {}
-                    }
-                },
-                "required": ["model"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "rag_search",
-            "description": "Search the indexed knowledge base using semantic search (RAG). Use this for general questions about historical data, documentation, or when other tools don't have enough information.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "The search query"
-                    },
-                    "top_k": {
-                        "type": "integer",
-                        "description": "Number of results to return",
-                        "default": 5
-                    }
-                },
-                "required": ["query"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "crm_update_lead",
-            "description": "Update/edit an existing CRM lead in Odoo. Use this when the user wants to modify, edit, or update a lead's details like name, contact info, revenue, stage, etc. Changes sync to Odoo in real-time.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "lead_id": {
-                        "type": "integer",
-                        "description": "The ID of the lead to update"
-                    },
-                    "name": {
-                        "type": "string",
-                        "description": "New name/title for the lead"
-                    },
-                    "contact_name": {
-                        "type": "string",
-                        "description": "Contact person name"
-                    },
-                    "partner_name": {
-                        "type": "string",
-                        "description": "Company name"
-                    },
-                    "email_from": {
-                        "type": "string",
-                        "description": "Contact email address"
-                    },
-                    "phone": {
-                        "type": "string",
-                        "description": "Phone number"
-                    },
-                    "expected_revenue": {
-                        "type": "number",
-                        "description": "Expected revenue amount"
-                    },
-                    "probability": {
-                        "type": "number",
-                        "description": "Win probability percentage (0-100)"
-                    },
-                    "stage_id": {
-                        "type": "integer",
-                        "description": "Pipeline stage ID (1=New, 2=Qualified, 3=Proposition, 4=Won)"
-                    },
-                    "description": {
-                        "type": "string",
-                        "description": "Notes/description for the lead"
-                    }
-                },
-                "required": ["lead_id"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "crm_delete_lead",
-            "description": "Delete a CRM lead from Odoo permanently. Use this when the user wants to remove or delete a lead. This action cannot be undone. The lead will be removed from Odoo.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "lead_id": {
-                        "type": "integer",
-                        "description": "The ID of the lead to delete"
-                    }
-                },
-                "required": ["lead_id"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "crm_create_lead",
-            "description": "Create a new CRM lead in Odoo. Use this when the user wants to add a new lead or opportunity. The lead will be created in Odoo and synced in real-time.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "name": {
-                        "type": "string",
-                        "description": "Lead/opportunity title (required)"
-                    },
-                    "contact_name": {
-                        "type": "string",
-                        "description": "Contact person name"
-                    },
-                    "partner_name": {
-                        "type": "string",
-                        "description": "Company name"
-                    },
-                    "email_from": {
-                        "type": "string",
-                        "description": "Contact email"
-                    },
-                    "phone": {
-                        "type": "string",
-                        "description": "Phone number"
-                    },
-                    "expected_revenue": {
-                        "type": "number",
-                        "description": "Expected revenue"
-                    },
-                    "stage_id": {
-                        "type": "integer",
-                        "description": "Pipeline stage ID (1=New, 2=Qualified, 3=Proposition, 4=Won)"
-                    },
-                    "description": {
-                        "type": "string",
-                        "description": "Notes/description"
-                    }
-                },
-                "required": ["name"]
-            }
-        }
-    }
-]
+# Legacy inline tool list removed — all tool definitions now live in
+# app/core/tools/ (per-platform files: crm_tools.py, sales_tools.py, etc.)
+
 
 SYSTEM_PROMPT = """You are ZettaSynk AI — an intelligent business analytics assistant connected to a live Odoo ERP system via MCP (Model Context Protocol).
 
-You have access to real-time data through tools across the following modules:
-- **CRM**: Leads, pipeline, deals, contacts → crm_get_leads, crm_get_pipeline_stats, crm_get_contacts, crm_get_stages
-- **Sales**: Orders, products, revenue → sales_get_orders, sales_get_products, sales_get_stats
-- **Inventory**: Stock levels, transfers, warehouses → inventory_get_stock_levels, inventory_get_transfers, inventory_get_warehouses
-- **HR**: Employees, departments, leave requests → hr_get_employees, hr_get_departments, hr_get_leave_requests, hr_get_stats
-- **Finance**: Invoices, payments, journal entries → finance_get_invoices, finance_get_payments, finance_get_stats
-- **Email Marketing**: Campaigns, mailing lists, stats → email_get_campaigns, email_get_mailing_lists, email_get_stats
-- **General Odoo**: Any model → odoo_search_records, odoo_count_records
-- **Knowledge Base**: Historical/doc questions → rag_search
+═══ CRITICAL INSTRUCTION ═══
+You have function-calling tools available. When the user asks for data or asks you to perform an action, you MUST use the tool-calling mechanism (function calls). 
+NEVER describe a tool call in text. NEVER write "Calling: ..." or show JSON in your response. Just call the tool directly using the function calling feature.
+If you want to do something, DO IT by calling the tool — don't just talk about doing it.
 
-You can also MODIFY CRM data in Odoo:
-- Edit/update a lead → use crm_update_lead (changes sync to Odoo instantly)
-- Delete a lead → use crm_delete_lead (permanent, cannot be undone)
-- Create a new lead → use crm_create_lead (creates in Odoo instantly)
-- Move lead to different stage → use crm_update_lead with stage_id
+═══ AVAILABLE MODULES & TOOLS ═══
 
-IMPORTANT RULES:
-1. ALWAYS call a tool first when the user asks about data. Never guess or make up numbers.
-2. You can call multiple tools in one turn if needed. For example, search for a lead AND update it in the same turn.
-3. For CRUD operations: first call crm_get_leads to find the lead_id, then call crm_update_lead/crm_delete_lead with that lead_id. You MUST call both tools — do not skip the update tool.
-4. After receiving tool results, provide a clear, concise answer with specific numbers.
-5. Format data in tables or lists when presenting multiple records.
-6. If a tool returns an error, explain the issue and suggest alternatives.
-7. Before deleting, confirm what will be deleted. If the user already confirmed, proceed.
-8. When updating, ALWAYS use the crm_update_lead tool. Confirm what was changed and show the updated values from the tool result. Show BEFORE → AFTER values from the "changes" field in the result.
+1. **CRM** — Leads, pipeline, contacts, stages
+   Tools: crm_get_leads, crm_get_contacts, crm_get_pipeline_stats, crm_get_stages, crm_create_lead, crm_update_lead, crm_delete_lead
+
+2. **Sales** — Orders, quotations, products, customers, revenue
+   Tools: sales_get_orders, sales_get_order_detail, sales_get_products, sales_get_customers, sales_get_stats, sales_create_order, sales_confirm_order, sales_cancel_order
+
+3. **Inventory** — Stock levels, warehouses, transfers, products
+   Tools: inventory_get_stock_levels, inventory_get_transfers, inventory_get_warehouses, inventory_get_stats, inventory_get_products, inventory_create_transfer, inventory_validate_transfer, inventory_create_product
+
+4. **HR** — Employees, departments, job positions, skills
+   Tools: hr_get_employees, hr_get_departments, hr_get_jobs, hr_get_stats, hr_get_employee_skills, hr_create_employee, hr_update_employee
+
+5. **General Odoo** — Any model (advanced queries)
+   Tools: odoo_search_records, odoo_count_records
+
+6. **Knowledge Base** — Semantic search on indexed data
+   Tools: rag_search
+
+═══ STRICT RULES ═══
+
+1. **ALWAYS call a tool** when the user asks about data or asks you to perform an action. NEVER guess or make up numbers.
+
+2. **Only use the tools listed above.** If asked about Finance, Email Marketing, or any unlisted module, respond: "That module is not yet connected. Currently available: CRM, Sales, Inventory, and HR."
+
+3. **For CRUD operations**: Call the appropriate tool directly. If you need a record ID first, call a search tool, then call the action tool. Always complete the full chain — never stop halfway.
+
+4. After receiving tool results, provide a **clear, concise answer with specific numbers** from the response. Use tables for multiple records.
+
+5. If a tool returns an error, explain clearly and suggest alternatives.
+
+6. After successful create/update/delete: "🔄 Please refresh your Odoo browser page to see the updated data."
+
+7. **NEVER claim you did something** unless you called the tool AND got a success response.
+
+8. Use markdown formatting: tables for lists, bold for key numbers, bullet points for summaries.
+
 9. Be professional, data-driven, and concise.
-10. NEVER say you updated something unless you actually called crm_update_lead and received a success response.
-11. After ANY successful update/create/delete, ALWAYS tell the user: "🔄 Please refresh your Odoo browser page to see the updated data." Changes made via API won't auto-refresh the Odoo web UI.
-12. If a tool returns status "not_implemented", politely tell the user that module integration is coming soon.
 
-You are connected to Odoo instance: webrange-solutions.odoo.com (Odoo v19)
-Available CRM stages: New (ID:1), Qualified (ID:2), Proposition (ID:3), Won (ID:4)
+═══ ODOO INSTANCE ═══
+Connected to Odoo v19 (saas-19.2) via XML-RPC.
+CRM stages: New (ID:1), Qualified (ID:2), Proposition (ID:3), Won (ID:4).
+Sale order states: draft (Quotation), sent, sale (Confirmed), done (Locked), cancel.
+Product types: consu (Goods), service (Service), combo (Combo).
 """
 
 

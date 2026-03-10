@@ -13,7 +13,7 @@ import time
 from app.config import settings
 from app.core.mcp_server import MCPServer
 from app.database.connection import init_db, close_db
-from app.api.v1 import hubspot, odoo, llm, sync, crm, agent, sales, inventory
+from app.api.v1 import hubspot, odoo, llm, sync, crm, agent, sales, inventory, hr
 from app.api import webhooks
 from app.api.routes import rag
 from app.utils.logger import setup_logging
@@ -201,6 +201,12 @@ app.include_router(
     inventory.router,
     prefix=f"{settings.API_PREFIX}/inventory",
     tags=["Inventory"]
+)
+
+app.include_router(
+    hr.router,
+    prefix=f"{settings.API_PREFIX}/hr",
+    tags=["HR"]
 )
 
 

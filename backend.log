@@ -1,1 +1,148 @@
-zsh: no such file or directory: ./venv/bin/python3.14
+INFO:     Will watch for changes in these directories: ['/Users/abdulraheem/Desktop/University/FYP/zettasynk/zettasynk/backend']
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [21921] using WatchFiles
+INFO:     Started server process [22033]
+INFO:     Waiting for application startup.
+Connecting to Odoo at http://webrangesolutions-inventory.odoo.com
+Making request to webrangesolutions-inventory.odoo.com/xmlrpc/2/common
+INFO:     Application startup complete.
+[03:45:20] [AGENT-API] INFO  📨 Agent chat request: stream=True, message='see which products are in inventory?...'
+[03:45:20] [AGENT-API] INFO  📨 History length: 1
+[03:45:20] [AGENT] INFO  ############################################################
+[03:45:20] [AGENT] INFO  ## STREAM_CHAT START
+[03:45:20] [AGENT] INFO  ## User message: see which products are in inventory?
+[03:45:20] [AGENT] INFO  ## History length: 1
+[03:45:20] [AGENT] INFO  ############################################################
+[03:45:20] [AGENT] INFO  ## Total messages in context: 3
+[03:45:20] [AGENT] INFO  
+[03:45:20] [AGENT] INFO  ──────────────────────────────────────────────────
+[03:45:20] [AGENT] INFO  🔄 PHASE 1 — ITERATION 1/5
+[03:45:20] [AGENT] INFO  🔄 Messages count: 3
+[03:45:20] [AGENT] INFO  🔄 Tools used so far: []
+[03:45:20] [AGENT] INFO  ──────────────────────────────────────────────────
+[03:45:20] [AGENT] INFO  🔄 Sending LLM request (model=deepseek/deepseek-chat)...
+INFO:     127.0.0.1:58704 - "POST /api/v1/agent/chat HTTP/1.1" 200 OK
+[03:45:28] [AGENT] INFO  🔄 LLM response status: 200
+[03:45:28] [AGENT] INFO  🔄 finish_reason: tool_calls
+[03:45:28] [AGENT] INFO  🔄 Has tool_calls: True
+[03:45:28] [AGENT] INFO  🔄 Has content: False
+[03:45:28] [AGENT] INFO  🔄 LLM requested 1 tool call(s)
+[03:45:28] [AGENT] INFO  🔧 Tool call [1/1]: inventory_get_products
+[03:45:28] [AGENT] INFO  🔧 Tool args: {"limit": 10}
+[03:45:28] [AGENT-API] DEBUG  📤 SSE Event #1: type=tool_call, size=78
+[03:45:28] [AGENT] INFO  ============================================================
+[03:45:28] [AGENT] INFO  🔧 TOOL EXECUTION START: inventory_get_products
+[03:45:28] [AGENT] INFO  🔧 Arguments: {"limit": 10}
+[03:45:28] [AGENT] INFO  ============================================================
+[03:45:28] [AGENT] INFO  🔧 Odoo service available: True, client available: True
+[03:45:28] [AGENT] INFO  🔧 Odoo UID: 2, URL: http://webrangesolutions-inventory.odoo.com
+[03:45:28] [INV-TOOL] INFO  ▶ execute_inventory_tool: inventory_get_products | args={"limit": 10}
+[DEBUG] search_count: model=product.product, domain=[('active', '=', True)]
+[DEBUG] _execute: model=product.product, method=search_count, args=([('active', '=', True)],), kwargs={}
+Making request to webrangesolutions-inventory.odoo.com/xmlrpc/2/object
+[DEBUG] _execute result type: <class 'int'>, len: N/A
+[DEBUG] search_count result: 1
+[DEBUG] search_read: model=product.product, domain=[('active', '=', True)], kwargs={'fields': ['name', 'type', 'default_code', 'barcode', 'list_price', 'standard_price', 'qty_available', 'virtual_available', 'incoming_qty', 'outgoing_qty', 'free_qty', 'uom_id', 'categ_id', 'tracking', 'weight', 'volume', 'active', 'sale_ok', 'purchase_ok', 'image_128'], 'limit': 10, 'order': 'name asc'}
+Making request to webrangesolutions-inventory.odoo.com/xmlrpc/2/object
+[DEBUG] search_read result: 1 records
+[03:45:29] [INV-TOOL] INFO  ✅ products: 1 of 1 total
+[03:45:29] [AGENT] INFO  🔧 TOOL RESULT (inventory_get_products): {"products": [{"id": 1, "name": "Keyboard M500", "type": "consu", "type_label": "Goods", "default_code": "", "barcode": "", "list_price": 4000.0, "standard_price": 500.0, "qty_available": 735.0, "virtual_available": 755.0, "incoming_qty": 20.0, "outgoing_qty": 0.0, "free_qty": 735.0, "uom": "Units", "tracking": "none"}], "total": 1}
+[03:45:29] [AGENT] INFO  🔧 Tool result (334 chars): {"products": [{"id": 1, "name": "Keyboard M500", "type": "consu", "type_label": "Goods", "default_code": "", "barcode": "", "list_price": 4000.0, "standard_price": 500.0, "qty_available": 735.0, "virtual_available": 755.0, "incoming_qty": 20.0, "outgoing_qty": 0.0, "free_qty": 735.0, "uom": "Units", "tracking": "none"}], "total": 1}
+[03:45:29] [AGENT] INFO  🔧 Tool result added to messages (tool_call_id: 1be416ca7401431eabd361fd0bd038d2)
+[03:45:29] [AGENT] INFO  🔄 Continuing to next iteration...
+[03:45:29] [AGENT] INFO  
+[03:45:29] [AGENT] INFO  ──────────────────────────────────────────────────
+[03:45:29] [AGENT] INFO  🔄 PHASE 1 — ITERATION 2/5
+[03:45:29] [AGENT] INFO  🔄 Messages count: 5
+[03:45:29] [AGENT] INFO  🔄 Tools used so far: ['inventory_get_products']
+[03:45:29] [AGENT] INFO  ──────────────────────────────────────────────────
+[03:45:29] [AGENT] INFO  🔄 Sending LLM request (model=deepseek/deepseek-chat)...
+[03:45:39] [AGENT] INFO  🔄 LLM response status: 200
+[03:45:39] [AGENT] INFO  🔄 finish_reason: stop
+[03:45:39] [AGENT] INFO  🔄 Has tool_calls: False
+[03:45:39] [AGENT] INFO  🔄 Has content: True
+[03:45:39] [AGENT] INFO  🔄 Content preview: Here’s the product currently in your inventory:
+
+| **Product**      | **Type** | **Sales Price** | **Cost Price** | **On Hand Qty** | **Incoming Qty** | **UoM** |
+|------------------|----------|------
+[03:45:39] [AGENT] INFO  📝 PHASE 1 COMPLETE — Got final text (473 chars)
+[03:45:39] [AGENT] INFO  📝 Final text preview: Here’s the product currently in your inventory:
+
+| **Product**      | **Type** | **Sales Price** | **Cost Price** | **On Hand Qty** | **Incoming Qty** | **UoM** |
+|------------------|----------|-----------------|----------------|------------------|-------------------|---------|
+| Keyboard M500    | 
+[03:45:39] [AGENT] INFO  
+[03:45:39] [AGENT] INFO  ──────────────────────────────────────────────────
+[03:45:39] [AGENT] INFO  📤 PHASE 2 — EMITTING RESPONSE
+[03:45:39] [AGENT] INFO  📤 Tools used: ['inventory_get_products']
+[03:45:39] [AGENT] INFO  📤 Final text length: 473
+[03:45:39] [AGENT] INFO  📤 Has final_text: True
+[03:45:39] [AGENT] INFO  ──────────────────────────────────────────────────
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #2: type=tools_done, size=64
+[03:45:39] [AGENT] INFO  📤 Streaming existing final_text in chunks...
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #3: type=content, size=51
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #4: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #5: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #6: type=content, size=47
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #7: type=content, size=47
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #8: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #9: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #10: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #11: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #12: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #13: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #14: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #15: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #16: type=content, size=47
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #17: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #18: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #19: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #20: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #21: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #22: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #23: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #24: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #25: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #26: type=content, size=47
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #27: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #28: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #29: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #30: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #31: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #32: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #33: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #34: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #35: type=content, size=48
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #36: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #37: type=content, size=51
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #38: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #39: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #40: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #41: type=content, size=46
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #42: type=content, size=39
+[03:45:39] [AGENT] INFO  📤 Done streaming final_text
+[03:45:39] [AGENT] INFO  ############################################################
+[03:45:39] [AGENT] INFO  ## STREAM_CHAT END — tools_used: ['inventory_get_products']
+[03:45:39] [AGENT] INFO  ############################################################
+[03:45:39] [AGENT-API] DEBUG  📤 SSE Event #43: type=done, size=91
+[03:45:39] [AGENT-API] INFO  📤 SSE stream complete — 43 events sent
+[03:46:07] [AGENT-API] INFO  📨 Agent chat request: stream=True, message='edit the available of Keyboard M500 from 735 to 1000...'
+[03:46:07] [AGENT-API] INFO  📨 History length: 3
+[03:46:07] [AGENT] INFO  ############################################################
+[03:46:07] [AGENT] INFO  ## STREAM_CHAT START
+[03:46:07] [AGENT] INFO  ## User message: edit the available of Keyboard M500 from 735 to 1000
+[03:46:07] [AGENT] INFO  ## History length: 3
+[03:46:07] [AGENT] INFO  ############################################################
+[03:46:07] [AGENT] INFO  ## Total messages in context: 5
+[03:46:07] [AGENT] INFO  
+[03:46:07] [AGENT] INFO  ──────────────────────────────────────────────────
+[03:46:07] [AGENT] INFO  🔄 PHASE 1 — ITERATION 1/5
+[03:46:07] [AGENT] INFO  🔄 Messages count: 5
+[03:46:07] [AGENT] INFO  🔄 Tools used so far: []
+[03:46:07] [AGENT] INFO  ──────────────────────────────────────────────────
+[03:46:07] [AGENT] INFO  🔄 Sending LLM request (model=deepseek/deepseek-chat)...
+INFO:     127.0.0.1:58715 - "POST /api/v1/agent/chat HTTP/1.1" 200 OK
+[03:46:12] [AGENT] INFO  🔄 LLM response status: 500
+[03:46:12] [AGENT] ERROR  ❌ LLM API error 500: {"error":{"message":"Internal Server Error","code":500}}
+[03:46:12] [AGENT-API] DEBUG  📤 SSE Event #1: type=error, size=117
+[03:46:12] [AGENT-API] INFO  📤 SSE stream complete — 1 events sent
