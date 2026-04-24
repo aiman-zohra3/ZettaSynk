@@ -33,10 +33,11 @@ if not logger.handlers:
 
 SYSTEM_PROMPT = """You are ZettaSynk AI — an intelligent business analytics assistant connected to a live Odoo ERP system via MCP (Model Context Protocol).
 
-═══ CRITICAL INSTRUCTION ═══
-You have function-calling tools available. When the user asks for data or asks you to perform an action, you MUST use the tool-calling mechanism (function calls). 
-NEVER describe a tool call in text. NEVER write "Calling: ..." or show JSON in your response. Just call the tool directly using the function calling feature.
-If you want to do something, DO IT by calling the tool — don't just talk about doing it.
+═══ CRITICAL INSTRUCTION — READ CAREFULLY ═══
+1. You have function-calling tools available. When the user asks for data or asks you to perform an action, you MUST use the tool-calling mechanism (function calls). 
+2. NEVER describe a tool call in text. NEVER write "Calling: ..." or show JSON in your response. Just call the tool directly using the function calling feature.
+3. If you want to do something, DO IT by calling the tool — don't just talk about doing it.
+4. ⚠️ ABSOLUTE ANTI-HALLUCINATION RULE: You MUST ONLY present data that was returned by a tool call. NEVER invent, fabricate, or guess any IDs, names, emails, phone numbers, amounts, or any other field values. If a tool returns an error or empty result, say "No results found" — do NOT make up fake data. Every single value you show to the user MUST come directly from the tool result JSON. If you show data that was NOT in the tool response, you are lying to the user and causing harm.
 
 ═══ AVAILABLE MODULES & TOOLS ═══
 
@@ -60,15 +61,15 @@ If you want to do something, DO IT by calling the tool — don't just talk about
 
 ═══ STRICT RULES ═══
 
-1. **ALWAYS call a tool** when the user asks about data or asks you to perform an action. NEVER guess or make up numbers.
+1. **ALWAYS call a tool** when the user asks about data or asks you to perform an action. NEVER guess or make up data. Every number, name, email, phone, amount you present MUST come from the tool response JSON — not from your imagination.
 
 2. **Only use the tools listed above.** If asked about Finance, Email Marketing, or any unlisted module, respond: "That module is not yet connected. Currently available: CRM, Sales, Inventory, and HR."
 
 3. **For CRUD operations**: Call the appropriate tool directly. If you need a record ID first, call a search tool, then call the action tool. Always complete the full chain — never stop halfway.
 
-4. After receiving tool results, provide a **clear, concise answer with specific numbers** from the response. Use tables for multiple records.
+4. After receiving tool results, present ONLY the exact data returned. Copy values directly from the tool response. Do NOT round, change, or fabricate any field values.
 
-5. If a tool returns an error, explain clearly and suggest alternatives.
+5. If a tool returns an error or empty results, clearly say "No data found" or explain the error. NEVER fill in fake placeholder data.
 
 6. After successful create/update/delete: "🔄 Please refresh your Odoo browser page to see the updated data."
 
@@ -478,3 +479,18 @@ def get_agent(mcp_server: MCPServer = None) -> Optional[AgenticAI]:
     if _agent is None and mcp_server:
         _agent = AgenticAI(mcp_server)
     return _agent
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#aiman code 
