@@ -6,7 +6,9 @@ Each platform lives in its own module:
   - sales_tools.py      → Odoo Sales (orders, quotations, products)    ✅ LIVE
   - inventory_tools.py  → Odoo Inventory (stock, warehouses, moves)    ✅ LIVE
   - hr_tools.py         → Odoo HR (employees, departments, skills)     ✅ LIVE
-  - finance_tools.py    → Odoo Finance (invoices, payments, accounting) 🚧 STUB
+  - finance_tools.py    → Odoo Accounting (invoices, payments, COA,    ✅ LIVE
+                           journals, taxes, assets, budgets, bank
+                           reconciliation, analytic, currencies — 32 tools)
   - email_marketing_tools.py → Odoo Email Marketing                    🚧 STUB
   - shared_tools.py     → Cross-platform tools (odoo_search, odoo_count, rag_search)
 
@@ -31,7 +33,7 @@ ALL_TOOL_DEFINITIONS = (
     + SALES_TOOL_DEFINITIONS
     + INVENTORY_TOOL_DEFINITIONS
     + HR_TOOL_DEFINITIONS
-    # + FINANCE_TOOL_DEFINITIONS       # 🚧 Stub — uncomment when implemented
+    + FINANCE_TOOL_DEFINITIONS         # ✅ LIVE — full Accounting module (32 tools)
     # + EMAIL_MARKETING_TOOL_DEFINITIONS # 🚧 Stub — uncomment when implemented
     + SHARED_TOOL_DEFINITIONS
 )
@@ -50,7 +52,7 @@ _register(CRM_TOOL_DEFINITIONS, execute_crm_tool)
 _register(SALES_TOOL_DEFINITIONS, execute_sales_tool)
 _register(INVENTORY_TOOL_DEFINITIONS, execute_inventory_tool)
 _register(HR_TOOL_DEFINITIONS, execute_hr_tool)
-_register(FINANCE_TOOL_DEFINITIONS, execute_finance_tool)           # keep executor for safety
+_register(FINANCE_TOOL_DEFINITIONS, execute_finance_tool)           # ✅ LIVE Accounting (32 tools)
 _register(EMAIL_MARKETING_TOOL_DEFINITIONS, execute_email_marketing_tool)
 _register(SHARED_TOOL_DEFINITIONS, execute_shared_tool)
 
