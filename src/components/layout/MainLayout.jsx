@@ -36,11 +36,11 @@ const navigation = [
   { name: 'CRM', href: '/crm', icon: Building2, category: 'main' },
   { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main' },
   { name: 'Inventory', href: '/inventory', icon: Package, category: 'main' },
+  { name: 'Finance', href: '/finance', icon: DollarSign, category: 'main' },
+  { name: 'HR', href: '/hr', icon: UserCheck, category: 'main' },
   // { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
   { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'coming_soon', comingSoon: true },
   // { name: 'ERP System', href: '/erp', icon: Database, category: 'coming_soon', comingSoon: true },
-  { name: 'Finance', href: '/finance', icon: DollarSign, category: 'coming_soon', comingSoon: true },
-  { name: 'HR', href: '/hr', icon: UserCheck, category: 'main' },
   // { name: 'Anomalies', href: '/anomalies', icon: AlertTriangle, category: 'coming_soon', comingSoon: true },
   // { name: 'Workflows', href: '/workflows', icon: Activity, category: 'coming_soon', comingSoon: true },
 ];
