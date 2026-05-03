@@ -9,6 +9,8 @@ import {
   Edit2, Trash2, X, Check, Plus, AlertTriangle, Save
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
+import FollowUpsTab from './FollowUpsTab';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 const STAGE_COLORS = {
   'New': { bg: 'bg-blue-100', text: 'text-blue-700', border: 'border-blue-200', chart: '#3B82F6' },
