@@ -1,190 +1,223 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Search, Filter, Download, RefreshCw, AlertCircle, Info, CheckCircle, XCircle } from 'lucide-react';
+import {
+  Search, Download, RefreshCw, AlertCircle, Info, CheckCircle,
+  XCircle, Shield, ChevronLeft, ChevronRight, Activity, Loader2
+} from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
 
-// Mock log data
-const logs = [
-  {
-    id: 'log-001',
-    timestamp: '2024-01-22T10:30:15Z',
-    level: 'INFO',
-    service: 'Auth Service',
-    message: 'User john.smith@company.com logged in successfully',
-    source: 'authentication.js:142',
-    userId: 'usr-001',
-    ipAddress: '192.168.1.101'
-  },
-  {
-    id: 'log-002',
-    timestamp: '2024-01-22T10:29:45Z',
-    level: 'ERROR',
-    service: 'Database',
-    message: 'Connection timeout to primary database server',
-    source: 'database.js:67',
-    userId: null,
-    ipAddress: '10.0.0.5'
-  },
-  {
-    id: 'log-003',
-    timestamp: '2024-01-22T10:28:30Z',
-    level: 'WARNING',
-    service: 'API Gateway',
-    message: 'Rate limit approaching for user api-key-123',
-    source: 'ratelimiter.js:89',
-    userId: 'usr-045',
-    ipAddress: '203.0.113.42'
-  },
-  {
-    id: 'log-004',
-    timestamp: '2024-01-22T10:27:22Z',
-    level: 'INFO',
-    service: 'Data Sync',
-    message: 'Successfully synchronized 1,247 records from Salesforce',
-    source: 'salesforce-connector.js:203',
-    userId: 'system',
-    ipAddress: null
-  },
-  {
-    id: 'log-005',
-    timestamp: '2024-01-22T10:26:18Z',
-    level: 'ERROR',
-    service: 'Payment Gateway',
-    message: 'Payment processing failed for transaction txn-5678',
-    source: 'payment-processor.js:156',
-    userId: 'usr-089',
-    ipAddress: '198.51.100.23'
-  },
-  {
-    id: 'log-006',
-    timestamp: '2024-01-22T10:25:55Z',
-    level: 'INFO',
-    service: 'File Storage',
-    message: 'File uploaded successfully: document-2024-01-22.pdf',
-    source: 'file-handler.js:78',
-    userId: 'usr-034',
-    ipAddress: '192.168.1.105'
-  },
-  {
-    id: 'log-007',
-    timestamp: '2024-01-22T10:24:41Z',
-    level: 'WARNING',
-    service: 'Cache Service',
-    message: 'Cache memory usage at 85% capacity',
-    source: 'cache-manager.js:45',
-    userId: null,
-    ipAddress: '10.0.0.12'
-  },
-  {
-    id: 'log-008',
-    timestamp: '2024-01-22T10:23:33Z',
-    level: 'INFO',
-    service: 'Backup Service',
-    message: 'Daily backup completed successfully (2.3GB)',
-    source: 'backup-scheduler.js:112',
-    userId: 'system',
-    ipAddress: null
-  }
-];
+const PAGE_SIZE = 25;
 
-const logLevels = ['All', 'ERROR', 'WARNING', 'INFO'];
-const services = ['All', ...new Set(logs.map(log => log.service))];
+const LEVEL_STYLES = {
+  ERROR:   { badge: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',    icon: XCircle,     iconClass: 'text-red-500' },
+  WARNING: { badge: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300', icon: AlertCircle, iconClass: 'text-yellow-500' },
+  INFO:    { badge: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',   icon: Info,        iconClass: 'text-blue-500' },
+  DEBUG:   { badge: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400',      icon: Activity,    iconClass: 'text-gray-400' },
+};
 
-const stats = [
-  { title: 'Total Logs Today', value: '12,847', change: '+1,234', icon: Info },
-  { title: 'Error Logs', value: '23', change: '-5', icon: XCircle },
-  { title: 'Warning Logs', value: '156', change: '+12', icon: AlertCircle },
-  { title: 'Services Active', value: '28', change: '+2', icon: CheckCircle }
-];
+const CATEGORY_STYLES = {
+  auth:      'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
+  admin:     'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
+  crm:       'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
+  sales:     'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300',
+  inventory: 'bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-300',
+  finance:   'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
+  hr:        'bg-pink-100 text-pink-800 dark:bg-pink-900/30 dark:text-pink-300',
+  ai:        'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300',
+  workflow:  'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/30 dark:text-cyan-300',
+  system:    'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400',
+};
+
+function LevelBadge({ level }) {
+  const s = LEVEL_STYLES[level] || LEVEL_STYLES.INFO;
+  const Icon = s.icon;
+  return (
+    <div className="flex items-center gap-1.5">
+      <Icon className={`h-3.5 w-3.5 shrink-0 ${s.iconClass}`} />
+      <Badge className={`${s.badge} border-0 text-xs`}>{level}</Badge>
+    </div>
+  );
+}
+
+function CategoryBadge({ category }) {
+  const cls = CATEGORY_STYLES[category] || CATEGORY_STYLES.system;
+  return <Badge className={`${cls} border-0 text-xs capitalize`}>{category}</Badge>;
+}
 
 export default function LogsPage() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedLevel, setSelectedLevel] = useState('All');
-  const [selectedService, setSelectedService] = useState('All');
+  const { can } = useAuth();
 
-  const filteredLogs = logs.filter(log => {
-    const matchesSearch = log.message.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         log.service.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         log.source.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesLevel = selectedLevel === 'All' || log.level === selectedLevel;
-    const matchesService = selectedService === 'All' || log.service === selectedService;
-    return matchesSearch && matchesLevel && matchesService;
-  });
+  const [logs, setLogs]           = useState([]);
+  const [total, setTotal]         = useState(0);
+  const [page, setPage]           = useState(0);
+  const [loading, setLoading]     = useState(true);
+  const [error, setError]         = useState('');
+  const [autoRefresh, setAutoRefresh] = useState(false);
 
-  const getLevelBadge = (level) => {
-    switch (level) {
-      case 'ERROR':
-        return <Badge className="bg-red-100 text-red-800 hover:bg-red-100">ERROR</Badge>;
-      case 'WARNING':
-        return <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">WARNING</Badge>;
-      case 'INFO':
-        return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">INFO</Badge>;
-      default:
-        return <Badge variant="secondary">{level}</Badge>;
+  // Filters
+  const [search, setSearch]         = useState('');
+  const [levelFilter, setLevelFilter]       = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [dateFrom, setDateFrom]     = useState('');
+  const [dateTo, setDateTo]         = useState('');
+
+  // Stats (separate lightweight query)
+  const [stats, setStats] = useState({ total: 0, errors: 0, warnings: 0, info: 0 });
+
+  const timerRef = useRef(null);
+
+  const loadStats = useCallback(async () => {
+    const { data } = await supabase
+      .from('activity_logs')
+      .select('level');
+    if (data) {
+      setStats({
+        total:    data.length,
+        errors:   data.filter(r => r.level === 'ERROR').length,
+        warnings: data.filter(r => r.level === 'WARNING').length,
+        info:     data.filter(r => r.level === 'INFO').length,
+      });
     }
-  };
+  }, []);
 
-  const getLevelIcon = (level) => {
-    switch (level) {
-      case 'ERROR':
-        return <XCircle className="h-4 w-4 text-red-500" />;
-      case 'WARNING':
-        return <AlertCircle className="h-4 w-4 text-yellow-500" />;
-      case 'INFO':
-        return <Info className="h-4 w-4 text-blue-500" />;
-      default:
-        return <Info className="h-4 w-4 text-gray-500" />;
+  const loadLogs = useCallback(async (currentPage = 0) => {
+    setLoading(true);
+    setError('');
+    try {
+      let query = supabase
+        .from('activity_logs')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE - 1);
+
+      if (levelFilter !== 'all')    query = query.eq('level', levelFilter);
+      if (categoryFilter !== 'all') query = query.eq('category', categoryFilter);
+      if (search)                   query = query.ilike('description', `%${search}%`);
+      if (dateFrom)                 query = query.gte('created_at', dateFrom);
+      if (dateTo)                   query = query.lte('created_at', dateTo + 'T23:59:59Z');
+
+      const { data, count, error: err } = await query;
+      if (err) throw err;
+      setLogs(data || []);
+      setTotal(count || 0);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
     }
+  }, [levelFilter, categoryFilter, search, dateFrom, dateTo]);
+
+  // Initial load + filter changes reset to page 0
+  useEffect(() => {
+    setPage(0);
+    loadLogs(0);
+    loadStats();
+  }, [loadLogs, loadStats]);
+
+  // Auto-refresh every 15 s
+  useEffect(() => {
+    if (autoRefresh) {
+      timerRef.current = setInterval(() => { loadLogs(page); loadStats(); }, 15000);
+    } else {
+      clearInterval(timerRef.current);
+    }
+    return () => clearInterval(timerRef.current);
+  }, [autoRefresh, page, loadLogs, loadStats]);
+
+  const handlePageChange = (newPage) => {
+    setPage(newPage);
+    loadLogs(newPage);
   };
 
-  const formatTimestamp = (timestamp) => {
-    const date = new Date(timestamp);
-    return {
-      date: date.toLocaleDateString(),
-      time: date.toLocaleTimeString()
-    };
+  // CSV export
+  const exportCSV = () => {
+    const headers = ['Timestamp', 'Level', 'Category', 'Action', 'Description', 'User', 'Email'];
+    const rows = logs.map(l => [
+      new Date(l.created_at).toISOString(),
+      l.level, l.category, l.action,
+      `"${(l.description || '').replace(/"/g, '""')}"`,
+      l.user_name || '', l.user_email || '',
+    ]);
+    const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url;
+    a.download = `activity_logs_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click(); URL.revokeObjectURL(url);
   };
+
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+
+  // Permission guard
+  if (!can('logs')) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center space-y-4">
+        <Shield className="h-16 w-16 text-muted-foreground" />
+        <h2 className="text-2xl font-bold">Access Denied</h2>
+        <p className="text-muted-foreground">You don&apos;t have permission to view logs.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex justify-between items-center">
+      <div className="flex justify-between items-start flex-wrap gap-3">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">System Logs</h1>
-          <p className="text-muted-foreground">
-            View and monitor system logs and activities
-          </p>
+          <h1 className="text-3xl font-bold tracking-tight">Activity Logs</h1>
+          <p className="text-muted-foreground">Real-time audit trail — logins, user actions, system events</p>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline">
-            <Download className="h-4 w-4 mr-2" />
-            Export Logs
+        <div className="flex gap-2 flex-wrap">
+          <Button
+            variant={autoRefresh ? 'default' : 'outline'}
+            onClick={() => setAutoRefresh(p => !p)}
+            size="sm"
+          >
+            <RefreshCw className={`h-4 w-4 mr-2 ${autoRefresh ? 'animate-spin' : ''}`} />
+            {autoRefresh ? 'Auto ✓' : 'Auto-refresh'}
           </Button>
-          <Button variant="outline">
-            <RefreshCw className="h-4 w-4 mr-2" />
+          <Button variant="outline" size="sm" onClick={() => { loadLogs(page); loadStats(); }} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Refresh
+          </Button>
+          <Button variant="outline" size="sm" onClick={exportCSV} disabled={logs.length === 0}>
+            <Download className="h-4 w-4 mr-2" />
+            Export CSV
           </Button>
         </div>
       </div>
 
-      {/* Stats Cards */}
+      {/* Error */}
+      {error && (
+        <div className="flex items-center gap-2 text-sm text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 rounded-lg">
+          <XCircle className="h-4 w-4 shrink-0" />
+          {error}
+          <button onClick={() => loadLogs(page)} className="ml-auto underline font-medium">Retry</button>
+        </div>
+      )}
+
+      {/* Stats */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {stats.map((stat, index) => (
-          <Card key={index}>
+        {[
+          { label: 'Total Events',  value: stats.total,    icon: Activity,    color: 'text-blue-500' },
+          { label: 'Errors',        value: stats.errors,   icon: XCircle,     color: 'text-red-500' },
+          { label: 'Warnings',      value: stats.warnings, icon: AlertCircle, color: 'text-yellow-500' },
+          { label: 'Info Events',   value: stats.info,     icon: Info,        color: 'text-blue-400' },
+        ].map(s => (
+          <Card key={s.label}>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">{stat.title}</CardTitle>
-              <stat.icon className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-sm font-medium">{s.label}</CardTitle>
+              <s.icon className={`h-4 w-4 ${s.color}`} />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{stat.value}</div>
-              <p className="text-xs text-muted-foreground">
-                {stat.change} from yesterday
-              </p>
+              <div className="text-2xl font-bold">{loading ? '…' : s.value.toLocaleString()}</div>
             </CardContent>
           </Card>
         ))}
@@ -193,104 +226,163 @@ export default function LogsPage() {
       {/* Logs Table */}
       <Card>
         <CardHeader>
-          <div className="flex justify-between items-center">
-            <div>
-              <CardTitle>System Activity Logs</CardTitle>
-              <CardDescription>Real-time system logs and events</CardDescription>
-            </div>
-          </div>
-          
+          <CardTitle>Event Log</CardTitle>
+          <CardDescription>
+            {loading ? 'Loading…' : `${total.toLocaleString()} total events`}
+            {total > 0 && ` · page ${page + 1} of ${totalPages}`}
+          </CardDescription>
+
           {/* Filters */}
-          <div className="flex gap-4 mt-4 flex-wrap">
-            <div className="relative flex-1 min-w-64">
-              <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+          <div className="flex gap-3 mt-4 flex-wrap">
+            <div className="relative flex-1 min-w-52">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search logs..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-8"
+                placeholder="Search description…"
+                value={search}
+                onChange={e => { setSearch(e.target.value); }}
+                className="pl-9"
               />
             </div>
             <select
-              value={selectedLevel}
-              onChange={(e) => setSelectedLevel(e.target.value)}
-              className="px-3 py-2 border rounded-md"
+              value={levelFilter}
+              onChange={e => setLevelFilter(e.target.value)}
+              className="px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm"
             >
-              {logLevels.map(level => (
-                <option key={level} value={level}>{level} Level</option>
-              ))}
+              <option value="all">All Levels</option>
+              {['INFO','WARNING','ERROR','DEBUG'].map(l => <option key={l} value={l}>{l}</option>)}
             </select>
             <select
-              value={selectedService}
-              onChange={(e) => setSelectedService(e.target.value)}
-              className="px-3 py-2 border rounded-md"
+              value={categoryFilter}
+              onChange={e => setCategoryFilter(e.target.value)}
+              className="px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm"
             >
-              {services.map(service => (
-                <option key={service} value={service}>{service} Service</option>
+              <option value="all">All Categories</option>
+              {['auth','admin','crm','sales','inventory','finance','hr','ai','workflow','system'].map(c => (
+                <option key={c} value={c} className="capitalize">{c}</option>
               ))}
             </select>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={e => setDateFrom(e.target.value)}
+              className="px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm"
+              title="From date"
+            />
+            <input
+              type="date"
+              value={dateTo}
+              onChange={e => setDateTo(e.target.value)}
+              className="px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm"
+              title="To date"
+            />
+            {(search || levelFilter !== 'all' || categoryFilter !== 'all' || dateFrom || dateTo) && (
+              <Button variant="ghost" size="sm" onClick={() => {
+                setSearch(''); setLevelFilter('all'); setCategoryFilter('all');
+                setDateFrom(''); setDateTo('');
+              }}>
+                Clear filters
+              </Button>
+            )}
           </div>
         </CardHeader>
+
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Timestamp</TableHead>
-                <TableHead>Level</TableHead>
-                <TableHead>Service</TableHead>
-                <TableHead>Message</TableHead>
-                <TableHead>Source</TableHead>
-                <TableHead>User/IP</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredLogs.map((log) => {
-                const timestamp = formatTimestamp(log.timestamp);
-                return (
-                  <TableRow key={log.id}>
-                    <TableCell>
-                      <div className="text-sm">
-                        <div>{timestamp.date}</div>
-                        <div className="text-muted-foreground">{timestamp.time}</div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        {getLevelIcon(log.level)}
-                        {getLevelBadge(log.level)}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{log.service}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="max-w-md">
-                        <p className="text-sm">{log.message}</p>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <code className="text-xs bg-muted px-1 py-0.5 rounded">
-                        {log.source}
-                      </code>
-                    </TableCell>
-                    <TableCell>
-                      <div className="text-sm">
-                        {log.userId && (
-                          <div className="font-medium">{log.userId}</div>
-                        )}
-                        {log.ipAddress && (
-                          <div className="text-muted-foreground">{log.ipAddress}</div>
-                        )}
-                        {!log.userId && !log.ipAddress && (
-                          <span className="text-muted-foreground">System</span>
-                        )}
-                      </div>
-                    </TableCell>
+          {loading ? (
+            <div className="space-y-2">
+              {[...Array(8)].map((_, i) => (
+                <div key={i} className="h-12 bg-muted rounded animate-pulse" />
+              ))}
+            </div>
+          ) : logs.length === 0 ? (
+            <div className="text-center py-16 text-muted-foreground">
+              <Activity className="h-10 w-10 mx-auto mb-3 opacity-40" />
+              <p className="font-medium">No log entries found</p>
+              <p className="text-sm mt-1">Try adjusting your filters or check back later.</p>
+            </div>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-36">Timestamp</TableHead>
+                    <TableHead className="w-28">Level</TableHead>
+                    <TableHead className="w-28">Category</TableHead>
+                    <TableHead className="w-24">Action</TableHead>
+                    <TableHead>Description</TableHead>
+                    <TableHead className="w-40">User</TableHead>
                   </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                </TableHeader>
+                <TableBody>
+                  {logs.map(log => (
+                    <TableRow key={log.id} className={
+                      log.level === 'ERROR' ? 'bg-red-50/40 dark:bg-red-950/20' :
+                      log.level === 'WARNING' ? 'bg-yellow-50/30 dark:bg-yellow-950/10' : ''
+                    }>
+                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                        <div>{new Date(log.created_at).toLocaleDateString()}</div>
+                        <div>{new Date(log.created_at).toLocaleTimeString()}</div>
+                      </TableCell>
+                      <TableCell><LevelBadge level={log.level} /></TableCell>
+                      <TableCell><CategoryBadge category={log.category} /></TableCell>
+                      <TableCell>
+                        <code className="text-xs bg-muted px-1.5 py-0.5 rounded font-mono">
+                          {log.action}
+                        </code>
+                      </TableCell>
+                      <TableCell className="text-sm max-w-sm">
+                        <p className="truncate" title={log.description}>{log.description}</p>
+                        {log.resource && (
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {log.resource}{log.resource_id ? ` #${log.resource_id}` : ''}
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {log.user_name ? (
+                          <div>
+                            <div className="font-medium truncate max-w-36" title={log.user_name}>{log.user_name}</div>
+                            {log.user_email && (
+                              <div className="text-xs text-muted-foreground truncate max-w-36" title={log.user_email}>
+                                {log.user_email}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground text-xs italic">System</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+
+              {/* Pagination */}
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
+                  <p className="text-sm text-muted-foreground">
+                    Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total.toLocaleString()}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline" size="sm"
+                      disabled={page === 0}
+                      onClick={() => handlePageChange(page - 1)}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+                    <span className="text-sm px-2">{page + 1} / {totalPages}</span>
+                    <Button
+                      variant="outline" size="sm"
+                      disabled={page >= totalPages - 1}
+                      onClick={() => handlePageChange(page + 1)}
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

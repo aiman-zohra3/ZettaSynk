@@ -29,27 +29,27 @@ import {
 import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { authService } from '@/data/services/mockApi';
+import { useAuth } from '@/context/AuthContext';
+import { ROLE_LABELS } from '@/lib/roles';
 
-const navigation = [
-    { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main' },
-    { name: 'AI Assistant', href: '/ai-assistant', icon: MessageSquare, category: 'main' },
-    { name: 'CRM', href: '/crm', icon: Building2, category: 'main' },
-    { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main' },
-    { name: 'Inventory', href: '/inventory', icon: Package, category: 'main' },
-    { name: 'Workflows', href: '/workflows', icon: Zap, category: 'main' },
-    { name: 'Forecasting', href: '/forecasting', icon: TrendingUp, category: 'main' },
-    { name: 'Finance', href: '/finance', icon: DollarSign, category: 'main' },
-    { name: 'HR', href: '/hr', icon: UserCheck, category: 'main' },
-    // { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
-    { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'coming_soon', comingSoon: true },
+const ALL_NAVIGATION = [
+    { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main', permission: 'dashboard' },
+    { name: 'AI Assistant', href: '/ai-assistant', icon: MessageSquare, category: 'main', permission: 'ai_assistant' },
+    { name: 'CRM', href: '/crm', icon: Building2, category: 'main', permission: 'crm' },
+    { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main', permission: 'sales' },
+    { name: 'Inventory', href: '/inventory', icon: Package, category: 'main', permission: 'inventory' },
+    { name: 'Workflows', href: '/workflows', icon: Zap, category: 'main', permission: 'workflows' },
+    { name: 'Forecasting', href: '/forecasting', icon: TrendingUp, category: 'main', permission: 'forecasting' },
+    { name: 'Finance', href: '/finance', icon: DollarSign, category: 'main', permission: 'finance' },
+    { name: 'HR', href: '/hr', icon: UserCheck, category: 'main', permission: 'hr' },
+    { name: 'Analytics', href: '/analytics', icon: BarChart3, category: 'main', permission: 'analytics' },
 ];
 
-const adminNavigation = [
-  { name: 'Connector', href: '/admin/connectors', icon: Settings },
-  { name: 'Users', href: '/admin/users', icon: Users },
-  { name: 'Settings', href: '/admin/settings', icon: Shield },
-  { name: 'Logs', href: '/admin/logs', icon: Activity },
+const ALL_ADMIN_NAVIGATION = [
+  { name: 'Connector', href: '/admin/connectors', icon: Settings, permission: 'connector' },
+  { name: 'Users', href: '/admin/users', icon: Users, permission: 'users' },
+  { name: 'Settings', href: '/admin/settings', icon: Shield, permission: 'settings' },
+  { name: 'Logs', href: '/admin/logs', icon: Activity, permission: 'logs' },
 ];
 
 export function MainLayout({ children }) {
@@ -57,14 +57,14 @@ export function MainLayout({ children }) {
   const { theme, setTheme } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
+  const { profile, signOut, can } = useAuth();
+
+  const navigation = ALL_NAVIGATION.filter(item => can(item.permission));
+  const adminNavigation = ALL_ADMIN_NAVIGATION.filter(item => can(item.permission));
 
   const handleLogout = async () => {
-    try {
-      await authService.logout();
-      router.push('/login');
-    } catch (error) {
-      console.error('Logout failed:', error);
-    }
+    await signOut();
+    router.push('/login');
   };
 
   const toggleTheme = () => {
@@ -159,61 +159,39 @@ export function MainLayout({ children }) {
               </div>
             </div>
 
-            {/* Coming Soon Modules */}
-            {groupedNavigation.coming_soon && groupedNavigation.coming_soon.length > 0 && (
+            {/* Admin */}
+            {adminNavigation.length > 0 && (
               <div>
                 <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                  Coming Soon
+                  Admin
                 </h3>
                 <div className="space-y-1">
-                  {groupedNavigation.coming_soon.map((item) => {
+                  {adminNavigation.map((item) => {
                     const Icon = item.icon;
+                    const isActive = pathname === item.href;
+                    
                     return (
-                      <div
+                      <button
                         key={item.name}
-                        className="w-full flex items-center px-3 py-2 text-sm font-medium rounded-md text-muted-foreground/50 cursor-not-allowed"
+                        onClick={() => {
+                          router.push(item.href);
+                          setSidebarOpen(false);
+                        }}
+                        className={cn(
+                          'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
+                          isActive
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                        )}
                       >
                         <Icon className="mr-3 h-5 w-5" />
                         {item.name}
-                        <span className="ml-auto text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded">Soon</span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
               </div>
             )}
-
-            {/* Admin */}
-            <div>
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                Admin
-              </h3>
-              <div className="space-y-1">
-                {adminNavigation.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = pathname === item.href;
-                  
-                  return (
-                    <button
-                      key={item.name}
-                      onClick={() => {
-                        router.push(item.href);
-                        setSidebarOpen(false);
-                      }}
-                      className={cn(
-                        'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
-                        isActive
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                      )}
-                    >
-                      <Icon className="mr-3 h-5 w-5" />
-                      {item.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           </nav>
 
           {/* User section */}
@@ -224,8 +202,8 @@ export function MainLayout({ children }) {
                   <User className="h-4 w-4 text-primary-foreground" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-card-foreground truncate">John Doe</p>
-                  <p className="text-xs text-muted-foreground">Admin</p>
+                  <p className="text-sm font-medium text-card-foreground truncate">{profile?.full_name || 'User'}</p>
+                  <p className="text-xs text-muted-foreground">{ROLE_LABELS[profile?.role] || profile?.role || 'Viewer'}</p>
                 </div>
               </div>
               <div className="flex items-center space-x-1">

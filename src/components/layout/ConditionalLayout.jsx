@@ -1,44 +1,32 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { MainLayout } from './MainLayout';
-import { authService } from '@/data/services/mockApi';
+import { useAuth } from '@/context/AuthContext';
 import { LoadingSpinner } from '@/components/ui/loading';
 
-const authPages = ['/login', '/signup'];
-const publicPages = ['/', ...authPages];
+const AUTH_PAGES   = ['/login', '/signup'];
+const PUBLIC_PAGES = ['/', ...AUTH_PAGES];
 
 export function ConditionalLayout({ children }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [isLoading, setIsLoading] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const router   = useRouter();
+  const { user, loading } = useAuth();
 
   useEffect(() => {
-    const checkAuth = () => {
-      const user = authService.getCurrentUser();
-      setIsAuthenticated(!!user);
-      setIsLoading(false);
+    if (loading) return;
+    const isPublic = PUBLIC_PAGES.includes(pathname);
+    const isAuth   = AUTH_PAGES.includes(pathname);
 
-      // Redirect to login if not authenticated and not on a public page
-      if (!user && !publicPages.includes(pathname)) {
-        router.push('/login');
-        return;
-      }
+    if (!user && !isPublic) {
+      router.replace('/login');
+    } else if (user && isAuth) {
+      router.replace('/dashboard');
+    }
+  }, [user, loading, pathname, router]);
 
-      // Redirect to dashboard if authenticated and on auth pages
-      if (user && authPages.includes(pathname)) {
-        router.push('/dashboard');
-        return;
-      }
-    };
-
-    checkAuth();
-  }, [pathname, router]);
-
-  // Show loading spinner while checking authentication
-  if (isLoading) {
+  if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
@@ -49,16 +37,13 @@ export function ConditionalLayout({ children }) {
     );
   }
 
-  // Don't show sidebar on auth pages or root page
-  if (authPages.includes(pathname) || pathname === '/') {
+  if (AUTH_PAGES.includes(pathname) || pathname === '/') {
     return <>{children}</>;
   }
-  
-  // Show sidebar on all other pages (protected pages)
-  if (isAuthenticated) {
+
+  if (user) {
     return <MainLayout>{children}</MainLayout>;
   }
 
-  // Fallback - should not reach here due to redirect above
-  return <>{children}</>;
+  return null; // redirect in flight
 }
