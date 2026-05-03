@@ -5,9 +5,46 @@ from typing import Optional, List, Any
 import logging
 
 from app.services.odoo_service import get_odoo_service
+from app.workflows.engine import get_workflow_engine
+from app.workflows.storage import should_emit_low_stock_workflow, get_inventory_alerts
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+def _forecast_shortfall_vs_on_hand(on_hand: float, forecasted: float, threshold_percent: float = 30.0) -> bool:
+    """True when forecasted qty is at least threshold% below on hand (matches Low Stock workflow)."""
+    if on_hand <= 0:
+        return forecasted < 0
+    return forecasted < on_hand * (1.0 - threshold_percent / 100.0)
+
+
+def _run_low_stock_workflows_for_products(products: list) -> None:
+    """Evaluate Low Stock Alert workflow for each product (rate-limited per product)."""
+    engine = get_workflow_engine()
+    for p in products:
+        if p.get("type") == "service":
+            continue
+        pid = p.get("id")
+        if not pid:
+            continue
+        oh = float(p.get("qty_available") or 0)
+        vf = float(p.get("virtual_available") or 0)
+        if not _forecast_shortfall_vs_on_hand(oh, vf, 30.0):
+            continue
+        if not should_emit_low_stock_workflow(pid):
+            continue
+        engine.trigger_event(
+            "stock_updated",
+            {
+                "product_id": pid,
+                "product_name": p.get("name") or "Product",
+                "on_hand": oh,
+                "qty_available": oh,
+                "forecasted_demand": vf,
+                "virtual_available": vf,
+            },
+        )
 
 # ─── Field definitions ────────────────────────────────────────────────────────
 PICKING_FIELDS = [
@@ -470,6 +507,10 @@ def get_products(
             order='name ASC'
         )
         total = client.search_count('product.product', domain)
+        try:
+            _run_low_stock_workflows_for_products(products)
+        except Exception as wf_e:
+            logger.warning("Low-stock workflow evaluation failed: %s", wf_e)
         return {"products": products, "total": total, "returned": len(products)}
     except HTTPException:
         raise
@@ -529,6 +570,12 @@ def update_product(product_id: int, req: ProductUpdateRequest):
             'product.product', [('id', '=', product_id)],
             fields=PRODUCT_FIELDS, limit=1
         )
+
+        if updated:
+            try:
+                _run_low_stock_workflows_for_products(updated)
+            except Exception as wf_e:
+                logger.warning("Low-stock workflow evaluation failed: %s", wf_e)
 
         return {"success": True, "product": updated[0] if updated else {"id": product_id}}
     except HTTPException:
@@ -706,6 +753,7 @@ def get_inventory_stats():
             "total_moves": total_moves,
             "total_warehouses": total_warehouses,
             "stock_value": stock_value,
+            "open_inventory_alerts": len(get_inventory_alerts(limit=500)),
         }
     except Exception as e:
         logger.error(f"Error fetching inventory stats: {e}")

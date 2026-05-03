@@ -4,8 +4,8 @@
 
 import axios from 'axios';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000';
-const API_PREFIX = '/api';
+const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+const API_PREFIX = '/api/v1';
 
 class WorkflowsService {
   /**
@@ -49,49 +49,60 @@ class WorkflowsService {
     await axios.delete(`${API_BASE_URL}${API_PREFIX}/workflows/${id}`);
   }
 
-  /**
-   * Toggle workflow enabled/disabled status
-   */
-  async toggleWorkflow(id) {
-    const response = await axios.post(`${API_BASE_URL}${API_PREFIX}/workflows/${id}/toggle`);
-    return response.data;
-  }
+   /**
+    * Toggle workflow enabled/disabled status
+    */
+   async toggleWorkflow(id, status) {
+     const response = await axios.post(`${API_BASE_URL}${API_PREFIX}/workflows/${id}/toggle`, {
+       status: status
+     });
+     return response.data;
+   }
 
-  /**
-   * Execute a workflow manually
-   */
-  async executeWorkflow(id) {
-    const response = await axios.post(`${API_BASE_URL}${API_PREFIX}/workflows/${id}/execute`);
-    return response.data;
-  }
+    /**
+     * Get workflow execution logs (optionally filtered by workflow_id)
+     */
+    async getWorkflowLogs(params = {}) {
+      const response = await axios.get(`${API_BASE_URL}${API_PREFIX}/workflows/logs`, {
+        params
+      });
+      return response.data;
+    }
 
-  /**
-   * Get workflow logs
-   */
-  async getWorkflowLogs(params = {}) {
-    const response = await axios.get(`${API_BASE_URL}${API_PREFIX}/workflows/logs/`, {
-      params
-    });
-    return response.data;
-  }
+   /**
+    * Get CRM follow-ups created by workflows
+    */
+   async getFollowUps() {
+     const response = await axios.get(`${API_BASE_URL}${API_PREFIX}/workflows/followups`);
+     return response.data;
+   }
 
-  /**
-   * Get logs for a specific workflow
-   */
-  async getWorkflowSpecificLogs(workflowId, params = {}) {
-    const response = await axios.get(`${API_BASE_URL}${API_PREFIX}/workflows/${workflowId}/logs`, {
-      params
-    });
-    return response.data;
-  }
+   /**
+    * Get email template for a workflow
+    */
+   async getEmailTemplate(workflowId) {
+     const response = await axios.get(`${API_BASE_URL}${API_PREFIX}/workflows/${workflowId}/template`);
+     return response.data;
+   }
 
-  /**
-   * Get workflow statistics
-   */
-  async getWorkflowStats() {
-    const response = await axios.get(`${API_BASE_URL}${API_PREFIX}/workflows/stats/`);
-    return response.data;
-  }
+   /**
+    * Update email template for a workflow
+    */
+   async updateEmailTemplate(workflowId, templateData) {
+     const response = await axios.put(`${API_BASE_URL}${API_PREFIX}/workflows/${workflowId}/template`, templateData);
+     return response.data;
+   }
+
+   /**
+    * Manually trigger a workflow event (for testing)
+    */
+   async triggerEvent(eventName, eventData) {
+     const response = await axios.post(`${API_BASE_URL}${API_PREFIX}/workflows/trigger`, {
+       event_name: eventName,
+       event_data: eventData
+     });
+     return response.data;
+   }
 }
 
 export default new WorkflowsService();

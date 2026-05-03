@@ -5,9 +5,79 @@ from typing import Optional, Dict, Any, List
 import logging
 
 from app.services.odoo_service import get_odoo_service
+from app.workflows.engine import get_workflow_engine
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+def _stage_label_from_odoo(stage_field) -> Optional[str]:
+    if stage_field is None:
+        return None
+    if isinstance(stage_field, (list, tuple)) and len(stage_field) > 1:
+        return str(stage_field[1])
+    if isinstance(stage_field, str):
+        return stage_field
+    return None
+
+
+def _crm_stage_slug(stage_name: Optional[str]) -> Optional[str]:
+    """Map Odoo stage label to workflow slug: new | qualified | proposition."""
+    if not stage_name:
+        return None
+    lower = stage_name.strip().lower()
+    if "proposition" in lower or "proposal" in lower:
+        return "proposition"
+    if "qualified" in lower:
+        return "qualified"
+    if lower == "new" or (lower.startswith("new") and "renew" not in lower):
+        return "new"
+    return None
+
+
+def _emit_lead_created_workflow(lead_record: Dict[str, Any]) -> None:
+    try:
+        lead_id = lead_record.get("id")
+        lead_name = lead_record.get("name") or f"Lead {lead_id}"
+        stage_name = _stage_label_from_odoo(lead_record.get("stage_id"))
+        slug = _crm_stage_slug(stage_name)
+        if not slug:
+            return
+        get_workflow_engine().trigger_event(
+            "lead_created",
+            {"lead_id": lead_id, "lead_name": lead_name, "stage": slug, "new_stage": slug},
+        )
+    except Exception as e:
+        logger.warning("Workflow lead_created hook failed: %s", e)
+
+
+def _emit_lead_stage_changed_workflow(
+    lead_id: int,
+    lead_name: str,
+    stage_name: Optional[str],
+    *,
+    email_from: Optional[str] = None,
+    partner_name: Optional[str] = None,
+) -> None:
+    try:
+        slug = _crm_stage_slug(stage_name)
+        if not slug:
+            return
+        payload: Dict[str, Any] = {
+            "lead_id": lead_id,
+            "lead_name": lead_name,
+            "stage": slug,
+            "new_stage": slug,
+        }
+        if email_from and str(email_from).strip():
+            e = str(email_from).strip()
+            payload["email"] = e
+            payload["email_from"] = e
+        if partner_name:
+            payload["company_name"] = partner_name
+        get_workflow_engine().trigger_event("lead_stage_changed", payload)
+    except Exception as e:
+        logger.warning("Workflow lead_stage_changed hook failed: %s", e)
 
 # Fields available in Odoo v19 for each CRM model
 CONTACT_FIELDS = [
@@ -406,9 +476,13 @@ def create_lead(request: LeadCreateRequest):
             limit=1
         )
 
+        lead_row = created[0] if created else {"id": new_id}
+        if lead_row.get("id"):
+            _emit_lead_created_workflow(lead_row)
+
         return {
             "success": True,
-            "data": created[0] if created else {"id": new_id},
+            "data": lead_row,
             "message": f"Lead created successfully with ID {new_id}"
         }
     except HTTPException:
@@ -454,9 +528,20 @@ def update_lead(lead_id: int, request: LeadUpdateRequest):
             limit=1
         )
 
+        row = updated[0] if updated else {"id": lead_id}
+        if "stage_id" in values and row.get("id"):
+            stage_label = _stage_label_from_odoo(row.get("stage_id"))
+            _emit_lead_stage_changed_workflow(
+                lead_id,
+                row.get("name") or f"Lead {lead_id}",
+                stage_label,
+                email_from=row.get("email_from"),
+                partner_name=row.get("partner_name"),
+            )
+
         return {
             "success": True,
-            "data": updated[0] if updated else {"id": lead_id},
+            "data": row,
             "message": f"Lead {lead_id} updated successfully"
         }
     except HTTPException:
@@ -508,7 +593,7 @@ def move_lead_stage(lead_id: int, stage_id: int = Query(..., description="Target
         existing = client.search_read(
             model_name='crm.lead',
             domain=[('id', '=', lead_id)],
-            fields=['id', 'name', 'stage_id'],
+            fields=['id', 'name', 'stage_id', 'email_from', 'partner_name'],
             limit=1
         )
         if not existing:
@@ -526,6 +611,14 @@ def move_lead_stage(lead_id: int, stage_id: int = Query(..., description="Target
 
         # Update stage
         client.write_record('crm.lead', [lead_id], {'stage_id': stage_id})
+
+        _emit_lead_stage_changed_workflow(
+            lead_id,
+            existing[0].get("name") or f"Lead {lead_id}",
+            stage[0].get("name"),
+            email_from=existing[0].get("email_from"),
+            partner_name=existing[0].get("partner_name"),
+        )
 
         return {
             "success": True,

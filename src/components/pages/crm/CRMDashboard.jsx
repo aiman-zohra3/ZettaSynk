@@ -64,6 +64,9 @@ function LoadingSpinner({ text = 'Loading...' }) {
 
 export default function CRMDashboard() {
   const [activeTab, setActiveTab] = useState('overview');
+  const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+
+  // State
   const [stats, setStats] = useState(null);
   const [stages, setStages] = useState([]);
   const [leads, setLeads] = useState([]);
@@ -88,16 +91,16 @@ export default function CRMDashboard() {
   const [pipelineColumns, setPipelineColumns] = useState([]);
 
   // CRUD state
-  const [editingLead, setEditingLead] = useState(null); // lead being edited
+  const [editingLead, setEditingLead] = useState(null);
   const [editForm, setEditForm] = useState({});
-  const [deletingLead, setDeletingLead] = useState(null); // lead being deleted
+  const [deletingLead, setDeletingLead] = useState(null);
   const [creatingLead, setCreatingLead] = useState(false);
   const [createForm, setCreateForm] = useState({
     name: '', contact_name: '', partner_name: '', email_from: '',
     phone: '', expected_revenue: '', probability: '', description: ''
   });
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null); // { type: 'success'|'error', message }
+  const [toast, setToast] = useState(null);
 
   // Show toast notification
   const showToast = useCallback((type, message) => {
@@ -105,150 +108,15 @@ export default function CRMDashboard() {
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  // CRUD Operations
-  const handleUpdateLead = async () => {
-    if (!editingLead) return;
-    setSaving(true);
-    try {
-      const body = {};
-      Object.entries(editForm).forEach(([key, val]) => {
-        if (val !== undefined && val !== null && val !== '') {
-          if (key === 'expected_revenue' || key === 'probability') {
-            body[key] = parseFloat(val) || 0;
-          } else if (key === 'stage_id') {
-            body[key] = parseInt(val) || editingLead.stage_id?.[0] || 1;
-          } else {
-            body[key] = val;
-          }
-        }
-      });
-      const res = await fetch(`/api/crm?id=${editingLead.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast('success', `Lead "${editingLead.name}" updated & synced with Odoo ✓`);
-        setEditingLead(null);
-        fetchLeads();
-        fetchStats();
-        if (activeTab === 'pipeline') fetchPipeline();
-      } else {
-        showToast('error', data.error || 'Failed to update lead');
-      }
-    } catch (err) {
-      showToast('error', `Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDeleteLead = async () => {
-    if (!deletingLead) return;
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/crm?id=${deletingLead.id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        showToast('success', `Lead "${deletingLead.name}" deleted from Odoo ✓`);
-        setDeletingLead(null);
-        fetchLeads();
-        fetchStats();
-        if (activeTab === 'pipeline') fetchPipeline();
-      } else {
-        showToast('error', data.error || 'Failed to delete lead');
-      }
-    } catch (err) {
-      showToast('error', `Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleCreateLead = async () => {
-    if (!createForm.name.trim()) {
-      showToast('error', 'Lead name is required');
-      return;
-    }
-    setSaving(true);
-    try {
-      const body = {};
-      Object.entries(createForm).forEach(([key, val]) => {
-        if (val !== undefined && val !== null && val !== '') {
-          if (key === 'expected_revenue' || key === 'probability') {
-            body[key] = parseFloat(val) || 0;
-          } else {
-            body[key] = val;
-          }
-        }
-      });
-      const res = await fetch(`/api/crm?endpoint=leads`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast('success', `Lead "${createForm.name}" created in Odoo ✓`);
-        setCreatingLead(false);
-        setCreateForm({ name: '', contact_name: '', partner_name: '', email_from: '', phone: '', expected_revenue: '', probability: '', description: '' });
-        fetchLeads();
-        fetchStats();
-        if (activeTab === 'pipeline') fetchPipeline();
-      } else {
-        showToast('error', data.error || 'Failed to create lead');
-      }
-    } catch (err) {
-      showToast('error', `Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleMoveStage = async (leadId, leadName, stageId) => {
-    try {
-      const res = await fetch(`/api/crm?id=${leadId}&action=stage`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stage_id: stageId })
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast('success', data.message || `Lead moved successfully`);
-        fetchPipeline();
-        fetchStats();
-      } else {
-        showToast('error', data.error || 'Failed to move lead');
-      }
-    } catch (err) {
-      showToast('error', `Error: ${err.message}`);
-    }
-  };
-
-  const openEditModal = (lead) => {
-    setEditingLead(lead);
-    setEditForm({
-      name: lead.name || '',
-      contact_name: lead.contact_name || '',
-      partner_name: lead.partner_name || '',
-      email_from: lead.email_from || '',
-      phone: lead.phone || '',
-      expected_revenue: lead.expected_revenue || '',
-      probability: lead.probability || '',
-      stage_id: Array.isArray(lead.stage_id) ? lead.stage_id[0] : (lead.stage_id || 1),
-      description: lead.description || '',
-    });
-  };
-
   const fetchData = useCallback(async (endpoint, params = {}) => {
-    const query = new URLSearchParams({ endpoint, ...params });
-    const res = await fetch(`/api/crm?${query}`);
-    if (!res.ok) throw new Error(`Failed to fetch ${endpoint}`);
+    const query = new URLSearchParams(params).toString();
+    const url = `${API_URL}/api/v1/crm/${endpoint}${query ? `?${query}` : ''}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Failed to fetch ${endpoint}: ${res.status} ${res.statusText}`);
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Unknown error');
     return data;
-  }, []);
+  }, [API_URL]);
 
   // Fetch stats
   const fetchStats = useCallback(async () => {
@@ -325,7 +193,142 @@ export default function CRMDashboard() {
     } finally {
       setLoading(prev => ({ ...prev, pipeline: false }));
     }
-  }, [fetchData]);
+    }, [fetchData]);
+
+  // CRUD Operations
+  const handleUpdateLead = async () => {
+    if (!editingLead) return;
+    setSaving(true);
+    try {
+      const body = {};
+      Object.entries(editForm).forEach(([key, val]) => {
+        if (val !== undefined && val !== null && val !== '') {
+          if (key === 'expected_revenue' || key === 'probability') {
+            body[key] = parseFloat(val) || 0;
+          } else if (key === 'stage_id') {
+            body[key] = parseInt(val) || editingLead.stage_id?.[0] || 1;
+          } else {
+            body[key] = val;
+          }
+        }
+      });
+      const res = await fetch(`${API_URL}/api/v1/crm/leads/${editingLead.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('success', `Lead "${editingLead.name}" updated & synced with Odoo ✓`);
+        setEditingLead(null);
+        fetchLeads();
+        fetchStats();
+        if (activeTab === 'pipeline') fetchPipeline();
+      } else {
+        showToast('error', data.error || 'Failed to update lead');
+      }
+    } catch (err) {
+      showToast('error', `Error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteLead = async () => {
+    if (!deletingLead) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`${API_URL}/api/v1/crm/leads/${deletingLead.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        showToast('success', `Lead "${deletingLead.name}" deleted from Odoo ✓`);
+        setDeletingLead(null);
+        fetchLeads();
+        fetchStats();
+        if (activeTab === 'pipeline') fetchPipeline();
+      } else {
+        showToast('error', data.error || 'Failed to delete lead');
+      }
+    } catch (err) {
+      showToast('error', `Error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreateLead = async () => {
+    if (!createForm.name.trim()) {
+      showToast('error', 'Lead name is required');
+      return;
+    }
+    setSaving(true);
+    try {
+      const body = {};
+      Object.entries(createForm).forEach(([key, val]) => {
+        if (val !== undefined && val !== null && val !== '') {
+          if (key === 'expected_revenue' || key === 'probability') {
+            body[key] = parseFloat(val) || 0;
+          } else {
+            body[key] = val;
+          }
+        }
+      });
+      const res = await fetch(`${API_URL}/api/v1/crm/leads`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('success', `Lead "${createForm.name}" created in Odoo ✓`);
+        setCreatingLead(false);
+        setCreateForm({ name: '', contact_name: '', partner_name: '', email_from: '', phone: '', expected_revenue: '', probability: '', description: '' });
+        fetchLeads();
+        fetchStats();
+        if (activeTab === 'pipeline') fetchPipeline();
+      } else {
+        showToast('error', data.error || 'Failed to create lead');
+      }
+    } catch (err) {
+      showToast('error', `Error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMoveStage = async (leadId, leadName, stageId) => {
+    try {
+      const res = await fetch(`${API_URL}/api/v1/crm/leads/${leadId}/stage?stage_id=${stageId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('success', data.message || `Lead moved successfully`);
+        fetchPipeline();
+        fetchStats();
+      } else {
+        showToast('error', data.error || 'Failed to move lead');
+      }
+    } catch (err) {
+      showToast('error', `Error: ${err.message}`);
+    }
+  };
+
+  const openEditModal = (lead) => {
+    setEditingLead(lead);
+    setEditForm({
+      name: lead.name || '',
+      contact_name: lead.contact_name || '',
+      partner_name: lead.partner_name || '',
+      email_from: lead.email_from || '',
+      phone: lead.phone || '',
+      expected_revenue: lead.expected_revenue || '',
+      probability: lead.probability || '',
+      stage_id: Array.isArray(lead.stage_id) ? lead.stage_id[0] : (lead.stage_id || 1),
+      description: lead.description || '',
+    });
+  };
 
   // Initial load
   useEffect(() => {
@@ -354,6 +357,13 @@ export default function CRMDashboard() {
     }
   }, [activeTab, fetchPipeline]);
 
+  // Fetch followups when tab changes
+  useEffect(() => {
+    if (activeTab === 'followups') {
+      // FollowUpsTab handles its own data fetching
+    }
+  }, [activeTab]);
+
   // Reset pagination on search/filter change
   useEffect(() => { setLeadOffset(0); }, [leadSearch, leadStageFilter]);
   useEffect(() => { setContactOffset(0); }, [contactSearch]);
@@ -369,6 +379,7 @@ export default function CRMDashboard() {
     { id: 'pipeline', label: 'Pipeline', icon: Columns3 },
     { id: 'leads', label: 'Leads', icon: Target },
     { id: 'contacts', label: 'Contacts', icon: Users },
+    { id: 'followups', label: 'Follow Ups', icon: Clock },
   ];
 
   const pipelineChartData = stats?.pipeline?.map(p => ({
@@ -816,6 +827,7 @@ export default function CRMDashboard() {
         </div>
       )}
 
+{/* Contacts Tab Content */}
       {activeTab === 'contacts' && (
         <div className="space-y-4">
           {/* Search */}
@@ -929,10 +941,15 @@ export default function CRMDashboard() {
               </>
             )}
           </div>
-        </div>
-      )}
+         </div>
+       )}
 
-      {/* ========== EDIT LEAD MODAL ========== */}
+       {/* Follow-ups Tab */}
+       {activeTab === 'followups' && (
+         <FollowUpsTab />
+       )}
+
+         {/* ========== EDIT LEAD MODAL ========== */}
       {editingLead && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setEditingLead(null)}>
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>

@@ -3,6 +3,14 @@ ZettaSynk Enterprise Intelligence Platform
 Main FastAPI Application
 """
 
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Load .env into os.environ before other imports so os.getenv (e.g. workflows SMTP) sees values.
+_backend_root = Path(__file__).resolve().parent.parent
+load_dotenv(_backend_root / ".env", override=False)
+
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,7 +21,7 @@ import time
 from app.config import settings
 from app.core.mcp_server import MCPServer
 from app.database.connection import init_db, close_db
-from app.api.v1 import hubspot, odoo, llm, sync, crm, agent, sales, inventory, hr, accounting, forecasting # workflows
+from app.api.v1 import hubspot, odoo, llm, sync, crm, agent, sales, inventory, hr, accounting, forecasting, workflows
 from app.api import webhooks
 from app.api.routes import rag
 from app.utils.logger import setup_logging
@@ -219,6 +227,12 @@ app.include_router(
     accounting.router,
     prefix=f"{settings.API_PREFIX}/accounting",
     tags=["Accounting"]
+)
+
+app.include_router(
+    workflows.router,
+    prefix=f"{settings.API_PREFIX}",
+    tags=["Workflows"]
 )
 
 
