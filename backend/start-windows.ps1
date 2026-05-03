@@ -8,7 +8,7 @@ if (-Not (Get-Command python -ErrorAction SilentlyContinue)) {
 }
 
 # Change to backend directory
-Set-Location -Path "$PSScriptRoot\backend"
+Set-Location -Path "$PSScriptRoot"
 
 # Check if virtual environment exists, if not create it
 if (-Not (Test-Path -Path "venv")) {

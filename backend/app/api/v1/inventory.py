@@ -524,10 +524,12 @@ def update_product(product_id: int, req: ProductUpdateRequest):
             raise HTTPException(status_code=400, detail="No fields to update")
 
         client.write_record('product.product', [product_id], vals)
+
         updated = client.search_read(
             'product.product', [('id', '=', product_id)],
             fields=PRODUCT_FIELDS, limit=1
         )
+
         return {"success": True, "product": updated[0] if updated else {"id": product_id}}
     except HTTPException:
         raise

@@ -462,6 +462,10 @@ class OdooService:
         self.client: Optional[OdooClient] = None
         self._load_config()
     
+    def is_available(self) -> bool:
+        """Check if Odoo client is available"""
+        return self.client is not None
+    
     def _load_config(self):
         """Load Odoo configuration from environment variables"""
         try:
@@ -473,13 +477,16 @@ class OdooService:
             username = settings.ODOO_USERNAME
             password = settings.ODOO_PASSWORD
             
+            logger.info(f"Odoo config - URL: {url}, DB: {db}, Username: {username}")
+            
             if not all([url, db, username, password]):
-                logger.warning("Odoo credentials not configured. Service will operate in mock mode.")
+                logger.error("Odoo credentials not configured. Missing required fields.")
+                self.client = None
                 return
             
             # Get additional options
-            timeout = 30  # Default timeout
-            verify_ssl = True  # Default verify SSL
+            timeout = 30
+            verify_ssl = True
             
             logger.info(f"Initializing Odoo client for {url}")
             self.client = OdooClient(
@@ -492,7 +499,7 @@ class OdooService:
             )
             logger.info("Odoo client initialized successfully")
         except Exception as e:
-            logger.error(f"Failed to initialize Odoo client: {str(e)}")
+            logger.error(f"Failed to initialize Odoo client: {str(e)}", exc_info=True)
             self.client = None
     
     async def get_inventory(self, product_id: Optional[str] = None) -> Dict[str, Any]:

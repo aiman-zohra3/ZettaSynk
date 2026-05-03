@@ -23,7 +23,8 @@ import {
   Settings,
   Shield,
   Activity,
-  ShoppingCart
+  ShoppingCart,
+  Zap
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
@@ -31,18 +32,17 @@ import { cn } from '@/lib/utils';
 import { authService } from '@/data/services/mockApi';
 
 const navigation = [
-  { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main' },
-  { name: 'AI Assistant', href: '/ai-assistant', icon: MessageSquare, category: 'main' },
-  { name: 'CRM', href: '/crm', icon: Building2, category: 'main' },
-  { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main' },
-  { name: 'Inventory', href: '/inventory', icon: Package, category: 'main' },
-  { name: 'Finance', href: '/finance', icon: DollarSign, category: 'main' },
-  { name: 'HR', href: '/hr', icon: UserCheck, category: 'main' },
-  // { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
-  { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'coming_soon', comingSoon: true },
-  // { name: 'ERP System', href: '/erp', icon: Database, category: 'coming_soon', comingSoon: true },
-  // { name: 'Anomalies', href: '/anomalies', icon: AlertTriangle, category: 'coming_soon', comingSoon: true },
-  // { name: 'Workflows', href: '/workflows', icon: Activity, category: 'coming_soon', comingSoon: true },
+    { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main' },
+    { name: 'AI Assistant', href: '/ai-assistant', icon: MessageSquare, category: 'main' },
+    { name: 'CRM', href: '/crm', icon: Building2, category: 'main' },
+    { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main' },
+    { name: 'Inventory', href: '/inventory', icon: Package, category: 'main' },
+    { name: 'Workflows', href: '/workflows', icon: Zap, category: 'main' },
+    { name: 'Forecasting', href: '/forecasting', icon: TrendingUp, category: 'main' },
+    { name: 'Finance', href: '/finance', icon: DollarSign, category: 'main' },
+    { name: 'HR', href: '/hr', icon: UserCheck, category: 'main' },
+    // { name: 'Suppliers', href: '/suppliers', icon: Users, category: 'coming_soon', comingSoon: true },
+    { name: 'Analytics', href: '/analytics', icon: TrendingUp, category: 'coming_soon', comingSoon: true },
 ];
 
 const adminNavigation = [

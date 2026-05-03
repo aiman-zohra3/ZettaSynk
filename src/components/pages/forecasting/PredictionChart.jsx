@@ -3,50 +3,49 @@
 import React from "react"
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts"
 
-export function ForecastChart({ data }) {
+export function PredictionChart({ data }) {
   if (!data) return null
 
-  const historical = data.historical || []
-  const forecast = data.forecast || []
-
-  const chartData = [
-    ...historical.map((value, i) => ({
-      period: `H-${historical.length - i}`,
-      historical: value,
-      forecast: null
-    })),
-    ...forecast.map((f, i) => ({
-      period: `F-${i + 1}`,
-      historical: null,
-      forecast: f.value
-    }))
-  ]
+  // data is now an array of predictions with date, actual, predicted
+  const chartData = data.map(item => ({
+    date: item.date,
+    actual: item.actual,
+    predicted: item.predicted
+  }))
 
   return (
     <div className="h-80">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={chartData}>
           <CartesianGrid strokeDasharray="3 3" />
-          <XAxis dataKey="period" />
+          <XAxis 
+            dataKey="date" 
+            tick={{ fontSize: 12 }}
+            angle={-45}
+            textAnchor="end"
+            height={60}
+          />
           <YAxis />
           <Tooltip />
           <Legend />
           <Line 
             type="monotone" 
-            dataKey="historical" 
+            dataKey="actual" 
             stroke="#2563eb" 
             strokeWidth={2}
             dot={{ r: 4 }}
-            name="Historical"
+            name="Actual"
+            connectNulls={false}
           />
           <Line 
             type="monotone" 
-            dataKey="forecast" 
+            dataKey="predicted" 
             stroke="#16a34a" 
             strokeWidth={2}
             strokeDasharray="5 5"
             dot={{ r: 4 }}
-            name="Forecast"
+            name="Predicted"
+            connectNulls={true}
           />
         </LineChart>
       </ResponsiveContainer>

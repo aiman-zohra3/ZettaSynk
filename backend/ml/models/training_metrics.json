@@ -1,0 +1,58 @@
+{
+  "training": {
+    "mae": 61.04,
+    "rmse": 195.17,
+    "r2": 0.9961
+  },
+  "test": {
+    "mae": 104.18,
+    "rmse": 312.17,
+    "r2": 0.9859
+  },
+  "trained_at": "2026-05-03T16:16:39.034093",
+  "dataset_rows": 2000,
+  "train_rows": 1750,
+  "test_rows": 250,
+  "top_features": [
+    {
+      "feature": "unit_price",
+      "importance": 0.6099224709309538
+    },
+    {
+      "feature": "quantity",
+      "importance": 0.3634659467205758
+    },
+    {
+      "feature": "product_id_encoded",
+      "importance": 0.010330960670657701
+    },
+    {
+      "feature": "discount",
+      "importance": 0.006973561441659529
+    },
+    {
+      "feature": "marketing_spend",
+      "importance": 0.0010218230139525497
+    },
+    {
+      "feature": "customer_id_encoded",
+      "importance": 0.0008282734679217708
+    },
+    {
+      "feature": "promotion_encoded",
+      "importance": 0.0008203852429033901
+    },
+    {
+      "feature": "day_sin",
+      "importance": 0.0007988864770360451
+    },
+    {
+      "feature": "dayofweek",
+      "importance": 0.0007819106154115555
+    },
+    {
+      "feature": "dayofweek_cos",
+      "importance": 0.0006787865762295672
+    }
+  ]
+}
