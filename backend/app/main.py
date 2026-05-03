@@ -13,7 +13,7 @@ import time
 from app.config import settings
 from app.core.mcp_server import MCPServer
 from app.database.connection import init_db, close_db
-from app.api.v1 import hubspot, odoo, llm, sync, crm, agent, sales, inventory, hr, accounting
+from app.api.v1 import hubspot, odoo, llm, sync, crm, agent, sales, inventory, hr, accounting, forecasting
 from app.api import webhooks
 from app.api.routes import rag
 from app.utils.logger import setup_logging
@@ -210,6 +210,12 @@ app.include_router(
 )
 
 app.include_router(
+    forecasting.router,
+    prefix=f"${settings.API_PREFIX}/forecasting",
+    tags=["Forecasting"]
+)
+
+app.include_router(
     accounting.router,
     prefix=f"{settings.API_PREFIX}/accounting",
     tags=["Accounting"]
@@ -224,3 +230,4 @@ if __name__ == "__main__":
         port=settings.API_PORT,
         reload=settings.DEBUG
     )
+
