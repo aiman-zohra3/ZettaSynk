@@ -296,22 +296,57 @@ export default function CRMDashboard() {
     }
   };
 
-  const handleMoveStage = async (leadId, leadName, stageId) => {
+  const handleMoveStage = async (leadId, leadName, stageId, leadObj = null) => {
+    // Find stage name from loaded stages list
+    const stageObj = stages.find(s => s.id === stageId || s.id === parseInt(stageId));
+    const stageName = stageObj?.name || '';
+    const stageSlug = stageName.toLowerCase().includes('qualified') ? 'qualified'
+                    : stageName.toLowerCase().includes('proposition') ? 'proposition'
+                    : stageName.toLowerCase() === 'new' ? 'new'
+                    : stageName.toLowerCase();
+
+    const emailFrom   = leadObj?.email_from   || '';
+    const partnerName = leadObj?.partner_name || '';
+
+    // 1. Try to update Odoo (may fail if Odoo is down — that's OK)
     try {
       const res = await fetch(`${API_URL}/api/v1/crm/leads/${leadId}/stage?stage_id=${stageId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(8000),
       });
       const data = await res.json();
       if (data.success) {
-        showToast('success', data.message || `Lead moved successfully`);
+        showToast('success', data.message || `Lead moved to ${stageName}`);
         fetchPipeline();
         fetchStats();
       } else {
-        showToast('error', data.error || 'Failed to move lead');
+        showToast('error', data.detail || data.error || 'Failed to move lead in Odoo');
       }
     } catch (err) {
-      showToast('error', `Error: ${err.message}`);
+      showToast('error', `Odoo unavailable — stage move skipped (${err.message})`);
+    }
+
+    // 2. Always fire workflow trigger directly (independent of Odoo)
+    if (stageSlug) {
+      try {
+        const payload = {
+          lead_id: leadId,
+          lead_name: leadName,
+          stage: stageSlug,
+          new_stage: stageSlug,
+        };
+        if (emailFrom) { payload.email = emailFrom; payload.email_from = emailFrom; }
+        if (partnerName) payload.company_name = partnerName;
+        await fetch(`${API_URL}/api/v1/workflows/trigger`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event_name: 'lead_stage_changed', event_data: payload }),
+          signal: AbortSignal.timeout(10000),
+        });
+      } catch (wfErr) {
+        console.warn('Workflow trigger failed (non-critical):', wfErr.message);
+      }
     }
   };
 
@@ -650,7 +685,7 @@ export default function CRMDashboard() {
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={(e) => {
                                     e.stopPropagation();
-                                    handleMoveStage(lead.id, lead.name, parseInt(e.target.value));
+                                    handleMoveStage(lead.id, lead.name, parseInt(e.target.value), lead);
                                   }}
                                 >
                                   {pipelineColumns.map(col => (

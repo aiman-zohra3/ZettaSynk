@@ -1,5 +1,6 @@
 """In-memory storage for workflows and logs"""
 import logging
+import threading
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 from .models import (
@@ -174,6 +175,25 @@ def add_log(workflow_id: str, workflow_name: str, status: LogStatus, message: st
             workflow.failure_count += 1
 
     _persist_workflow_history()
+
+    # Push to Supabase (non-blocking)
+    status_str = status.value if hasattr(status, "value") else str(status)
+    def _sync():
+        try:
+            from .supabase_sync import push_log, increment_workflow_stats
+            push_log(
+                workflow_id=workflow_id,
+                workflow_name=workflow_name,
+                status=status_str,
+                message=message,
+                execution_time=execution_time,
+                details=details,
+            )
+            increment_workflow_stats(workflow_id, success=(status == LogStatus.SUCCESS))
+        except Exception as e:
+            logger.warning("Supabase log sync failed: %s", e)
+    threading.Thread(target=_sync, daemon=True).start()
+
     return log
 
 
@@ -204,6 +224,22 @@ def add_followup(lead_id: int, lead_name: str, follow_up_date: str, follow_up_ti
     _followup_id_counter += 1
 
     _persist_workflow_history()
+
+    # Push to Supabase (non-blocking)
+    def _sync():
+        try:
+            from .supabase_sync import push_followup
+            push_followup(
+                workflow_id=workflow_id,
+                lead_id=lead_id,
+                lead_name=lead_name,
+                follow_up_date=follow_up_date,
+                follow_up_time=follow_up_time,
+            )
+        except Exception as e:
+            logger.warning("Supabase followup sync failed: %s", e)
+    threading.Thread(target=_sync, daemon=True).start()
+
     return followup
 
 
@@ -247,6 +283,21 @@ def add_inventory_alert(
     inventory_alerts_db[:] = inventory_alerts_db[:200]
 
     _persist_workflow_history()
+
+    # Push to Supabase (non-blocking)
+    def _sync():
+        try:
+            from .supabase_sync import push_inventory_alert
+            push_inventory_alert(
+                workflow_id=workflow_id,
+                product_id=product_id,
+                product_name=product_name,
+                message=message,
+            )
+        except Exception as e:
+            logger.warning("Supabase inventory_alert sync failed: %s", e)
+    threading.Thread(target=_sync, daemon=True).start()
+
     return alert
 
 

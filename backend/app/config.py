@@ -103,6 +103,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_PER_MINUTE: int = 60
     RATE_LIMIT_BURST: int = 10
 
+    # Supabase (workflow log sync)
+    SUPABASE_URL: str = ""
+    SUPABASE_KEY: str = ""
+
     # SMTP (workflow emails — Qualified Lead Email). Loaded from .env via pydantic-settings.
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
