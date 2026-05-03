@@ -124,6 +124,7 @@ const m2oId = (v) => (Array.isArray(v) ? v[0] : v);
 export default function InventoryDashboard() {
   const [activeTab, setActiveTab] = useState('receipts');
   const [stats, setStats] = useState(null);
+  const [workflowAlerts, setWorkflowAlerts] = useState([]);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((msg, type = 'success') => {
@@ -131,9 +132,29 @@ export default function InventoryDashboard() {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
+  const fetchWorkflowAlerts = useCallback(async () => {
+    try {
+      const r = await fetch(`${API}/workflows/inventory-alerts?limit=30`);
+      const d = await r.json();
+      if (d.success) setWorkflowAlerts(d.alerts || []);
+    } catch {
+      /* non-fatal */
+    }
+  }, []);
+
   useEffect(() => {
     fetch(`${API}/inventory/stats`).then(r => r.json()).then(setStats).catch(() => {});
   }, [activeTab]);
+
+  useEffect(() => {
+    fetchWorkflowAlerts();
+  }, [activeTab, fetchWorkflowAlerts]);
+
+  useEffect(() => {
+    if (activeTab !== 'products') return;
+    const t = setInterval(fetchWorkflowAlerts, 20000);
+    return () => clearInterval(t);
+  }, [activeTab, fetchWorkflowAlerts]);
 
   const tabs = [
     { id: 'receipts',   label: 'Receipts',         icon: ArrowDownToLine },
@@ -159,13 +180,38 @@ export default function InventoryDashboard() {
         </p>
       </div>
 
+      {/* Workflow: low stock alerts */}
+      {workflowAlerts.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 px-4 py-3 space-y-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-100">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            Low stock
+          </div>
+          <ul className="space-y-1 text-sm text-amber-900/90 dark:text-amber-100/90">
+            {workflowAlerts.map((a) => (
+              <li key={a.id}>
+                <span className="font-medium">{a.product_name}</span>
+                <span className="text-amber-800/80 dark:text-amber-200/80"> — {a.message}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Stat Cards */}
       {stats && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
           <StatCard title="Products" value={stats.total_products} icon={Package} color="blue" />
           <StatCard title="Pending Receipts" value={stats.pending_receipts} icon={ArrowDownToLine} color="orange" subtitle={`of ${stats.total_receipts} total`} />
           <StatCard title="Pending Deliveries" value={stats.pending_deliveries} icon={ArrowUpFromLine} color="purple" subtitle={`of ${stats.total_deliveries} total`} />
           <StatCard title="Warehouses" value={stats.total_warehouses} icon={Warehouse} color="cyan" />
+          <StatCard
+            title="Open stock alerts"
+            value={stats.open_inventory_alerts ?? 0}
+            icon={AlertTriangle}
+            color="red"
+            subtitle="Automated low-stock check"
+          />
         </div>
       )}
 
@@ -192,7 +238,7 @@ export default function InventoryDashboard() {
       {/* Tab Content */}
       {activeTab === 'receipts'   && <PickingsTab type="receipts" showToast={showToast} />}
       {activeTab === 'deliveries' && <PickingsTab type="deliveries" showToast={showToast} />}
-      {activeTab === 'products'   && <ProductsTab showToast={showToast} />}
+      {activeTab === 'products'   && <ProductsTab showToast={showToast} onProductsLoaded={fetchWorkflowAlerts} />}
       {activeTab === 'reporting'  && <ReportingTab showToast={showToast} />}
     </div>
   );
@@ -577,7 +623,7 @@ function PickingRow({ pick, isReceipt, expanded, moves, movesLoading, onExpand, 
 //  TAB 3 — PRODUCTS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function ProductsTab({ showToast }) {
+function ProductsTab({ showToast, onProductsLoaded }) {
   const LIMIT = 20;
   const [products, setProducts] = useState([]);
   const [total, setTotal] = useState(0);
@@ -619,6 +665,10 @@ function ProductsTab({ showToast }) {
   }, [search, offset, showToast]);
 
   useEffect(() => { fetchProducts(); }, [fetchProducts]);
+
+  useEffect(() => {
+    if (!loading && onProductsLoaded) onProductsLoaded();
+  }, [loading, products, onProductsLoaded]);
 
   function readFileAsBase64(file) {
     return new Promise((resolve, reject) => {

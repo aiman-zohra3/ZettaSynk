@@ -74,6 +74,8 @@ function InsightsSkeleton() {
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
+const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'
+
 export function ForecastingDashboard() {
   const [period, setPeriod] = useState("30")
   const [dashboardData, setDashboardData] = useState(null)
@@ -84,7 +86,7 @@ export function ForecastingDashboard() {
     setLoading(true)
     setError(null)
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/forecasting/dashboard?days=${days}`)
+      const response = await fetch(`${API_URL}/api/v1/forecasting/dashboard?days=${days}`)
       if (!response.ok) throw new Error(`Server error: ${response.status}`)
       const data = await response.json()
       if (data.success) {

@@ -31,6 +31,19 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # env files (can opt-in for committing if needed)
+.env
+.env.local
+.env.*.local
+backend/.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+
+# Workflow runtime data (may contain operational info)
+backend/data/workflows_history.json
 
 # vercel
 .vercel
