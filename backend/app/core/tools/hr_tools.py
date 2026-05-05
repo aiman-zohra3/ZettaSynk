@@ -234,22 +234,42 @@ HR_TOOL_DEFINITIONS = [
 
 # ─── Executor ─────────────────────────────────────────────────────────────────
 
+def _get_all_clients_for_tools(primary_client):
+    from app.services.multi_client import get_all_clients
+    clients = get_all_clients()
+    return clients if clients else ([primary_client] if primary_client else [])
+
+
 async def execute_hr_tool(tool_name: str, arguments: dict, client, **kwargs) -> dict:
     """Execute HR tools against Odoo."""
     logger.info(f"🏢 HR tool: {tool_name} args={arguments}")
 
+    # Read tools aggregate from all clients
+    read_tools = {"hr_get_employees", "hr_get_departments", "hr_get_jobs", "hr_get_stats", "hr_get_employee_skills"}
+    if tool_name in read_tools:
+        all_clients = _get_all_clients_for_tools(client)
+        if not all_clients:
+            return {"error": "Odoo not connected"}
+        try:
+            if tool_name == "hr_get_employees":
+                return await _multi_hr_get_employees(arguments, all_clients)
+            elif tool_name == "hr_get_departments":
+                return await _multi_hr_get_departments(all_clients)
+            elif tool_name == "hr_get_jobs":
+                return await _multi_hr_get_jobs(arguments, all_clients)
+            elif tool_name == "hr_get_stats":
+                return await _multi_hr_get_stats(all_clients)
+            elif tool_name == "hr_get_employee_skills":
+                return await _multi_hr_get_employee_skills(arguments, all_clients)
+        except Exception as e:
+            logger.error(f"❌ HR tool error: {e}")
+            return {"error": str(e)}
+
+    # Write tools use single client
+    if not client:
+        return {"error": "Odoo not connected"}
     try:
-        if tool_name == "hr_get_employees":
-            return await _hr_get_employees(arguments, client)
-        elif tool_name == "hr_get_departments":
-            return await _hr_get_departments(client)
-        elif tool_name == "hr_get_jobs":
-            return await _hr_get_jobs(arguments, client)
-        elif tool_name == "hr_get_stats":
-            return await _hr_get_stats(client)
-        elif tool_name == "hr_get_employee_skills":
-            return await _hr_get_employee_skills(arguments, client)
-        elif tool_name == "hr_create_employee":
+        if tool_name == "hr_create_employee":
             return await _hr_create_employee(arguments, client)
         elif tool_name == "hr_update_employee":
             return await _hr_update_employee(arguments, client)
@@ -388,6 +408,72 @@ async def _hr_get_employee_skills(args: dict, client) -> dict:
         "employee_skills": skills,
         "total": len(skills),
     }
+
+
+# ─── Multi-client aggregation wrappers ───────────────────────────────────────
+
+async def _multi_hr_get_employees(args, clients):
+    all_emps = []
+    total = 0
+    for client in clients:
+        try:
+            r = await _hr_get_employees(args, client)
+            all_emps.extend(r.get("employees", []))
+            total += r.get("total", 0)
+        except Exception as e:
+            logger.warning("hr_get_employees skipping client: %s", e)
+    return {"employees": all_emps, "total": total, "returned": len(all_emps)}
+
+
+async def _multi_hr_get_departments(clients):
+    all_depts = []
+    for client in clients:
+        try:
+            r = await _hr_get_departments(client)
+            all_depts.extend(r.get("departments", []))
+        except Exception as e:
+            logger.warning("hr_get_departments skipping client: %s", e)
+    return {"departments": all_depts, "total": len(all_depts)}
+
+
+async def _multi_hr_get_jobs(args, clients):
+    all_jobs = []
+    for client in clients:
+        try:
+            r = await _hr_get_jobs(args, client)
+            all_jobs.extend(r.get("jobs", []))
+        except Exception as e:
+            logger.warning("hr_get_jobs skipping client: %s", e)
+    return {"jobs": all_jobs, "total": len(all_jobs)}
+
+
+async def _multi_hr_get_stats(clients):
+    merged = {"total_employees": 0, "archived_employees": 0, "total_departments": 0,
+              "total_jobs": 0, "total_open_positions": 0, "total_skills_assigned": 0,
+              "department_breakdown": [], "gender_breakdown": {}}
+    for client in clients:
+        try:
+            r = await _hr_get_stats(client)
+            for k in ["total_employees", "archived_employees", "total_departments",
+                      "total_jobs", "total_open_positions", "total_skills_assigned"]:
+                merged[k] += r.get(k, 0)
+            merged["department_breakdown"].extend(r.get("department_breakdown", []))
+            for g, cnt in r.get("gender_breakdown", {}).items():
+                merged["gender_breakdown"][g] = merged["gender_breakdown"].get(g, 0) + cnt
+        except Exception as e:
+            logger.warning("hr_get_stats skipping client: %s", e)
+    return merged
+
+
+async def _multi_hr_get_employee_skills(args, clients):
+    all_skills = []
+    for client in clients:
+        try:
+            r = await _hr_get_employee_skills(args, client)
+            all_skills.extend(r.get("employee_skills", []))
+        except Exception as e:
+            logger.warning("hr_get_employee_skills skipping client: %s", e)
+    return {"employee_skills": all_skills, "total": len(all_skills)}
 
 
 async def _hr_create_employee(args: dict, client) -> dict:

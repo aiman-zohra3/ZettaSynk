@@ -148,9 +148,22 @@ class ProductUpdateRequest(BaseModel):
 
 def _get_client():
     odoo = get_odoo_service()
-    if not odoo or not odoo.client:
-        raise HTTPException(status_code=503, detail="Odoo service not available")
-    return odoo.client
+    if odoo and odoo.client:
+        return odoo.client
+    try:
+        from app.services.odoo_connections import get_active_clients
+        clients = get_active_clients()
+        if clients:
+            if odoo: odoo.client = clients[0]
+            return clients[0]
+    except Exception:
+        pass
+    raise HTTPException(status_code=503, detail="No Odoo connection available. Add one via Admin → Connectors.")
+
+
+def _get_all_clients():
+    from app.services.multi_client import get_all_clients_or_raise
+    return get_all_clients_or_raise()
 
 
 def _get_picking_type_id(client, code: str) -> int:
@@ -494,24 +507,32 @@ def get_products(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """List products with stock info"""
+    """List products with stock info — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
         domain = [('active', '=', True)]
         if search:
             domain += ['|', ('name', 'ilike', search), ('default_code', 'ilike', search)]
 
-        products = client.search_read(
-            'product.product', domain,
-            fields=PRODUCT_FIELDS, limit=limit, offset=offset,
-            order='name ASC'
-        )
-        total = client.search_count('product.product', domain)
+        all_products = []
+        total = 0
+        for client in all_clients:
+            try:
+                products = client.search_read(
+                    'product.product', domain,
+                    fields=PRODUCT_FIELDS, limit=limit, offset=offset,
+                    order='name ASC'
+                )
+                count = client.search_count('product.product', domain)
+                all_products.extend(products)
+                total += count
+            except Exception as e:
+                logger.warning("Products fetch skipping client: %s", e)
         try:
-            _run_low_stock_workflows_for_products(products)
+            _run_low_stock_workflows_for_products(all_products)
         except Exception as wf_e:
             logger.warning("Low-stock workflow evaluation failed: %s", wf_e)
-        return {"products": products, "total": total, "returned": len(products)}
+        return {"products": all_products, "total": total, "returned": len(all_products)}
     except HTTPException:
         raise
     except Exception as e:
@@ -719,30 +740,41 @@ def search_contacts(
 
 @router.get("/stats")
 def get_inventory_stats():
-    """Get inventory dashboard statistics"""
+    """Get inventory dashboard statistics — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
+        total_products = 0
+        total_receipts = 0
+        pending_receipts = 0
+        total_deliveries = 0
+        pending_deliveries = 0
+        total_moves = 0
+        total_warehouses = 0
+        stock_value = 0
 
-        total_products = client.search_count('product.product', [('active', '=', True)])
-        total_receipts = client.search_count('stock.picking', [('picking_type_id.code', '=', 'incoming')])
-        pending_receipts = client.search_count('stock.picking', [
-            ('picking_type_id.code', '=', 'incoming'),
-            ('state', 'not in', ['done', 'cancel'])
-        ])
-        total_deliveries = client.search_count('stock.picking', [('picking_type_id.code', '=', 'outgoing')])
-        pending_deliveries = client.search_count('stock.picking', [
-            ('picking_type_id.code', '=', 'outgoing'),
-            ('state', 'not in', ['done', 'cancel'])
-        ])
-        total_moves = client.search_count('stock.move', [])
-        total_warehouses = client.search_count('stock.warehouse', [])
+        for client in all_clients:
+            try:
+                total_products += client.search_count('product.product', [('active', '=', True)])
+                total_receipts += client.search_count('stock.picking', [('picking_type_id.code', '=', 'incoming')])
+                pending_receipts += client.search_count('stock.picking', [
+                    ('picking_type_id.code', '=', 'incoming'),
+                    ('state', 'not in', ['done', 'cancel'])
+                ])
+                total_deliveries += client.search_count('stock.picking', [('picking_type_id.code', '=', 'outgoing')])
+                pending_deliveries += client.search_count('stock.picking', [
+                    ('picking_type_id.code', '=', 'outgoing'),
+                    ('state', 'not in', ['done', 'cancel'])
+                ])
+                total_moves += client.search_count('stock.move', [])
+                total_warehouses += client.search_count('stock.warehouse', [])
 
-        # Stock value (sum qty_available * standard_price)
-        products = client.search_read(
-            'product.product', [('active', '=', True), ('qty_available', '>', 0)],
-            fields=['qty_available', 'standard_price'], limit=500
-        )
-        stock_value = sum((p.get('qty_available', 0) or 0) * (p.get('standard_price', 0) or 0) for p in products)
+                products = client.search_read(
+                    'product.product', [('active', '=', True), ('qty_available', '>', 0)],
+                    fields=['qty_available', 'standard_price'], limit=500
+                )
+                stock_value += sum((p.get('qty_available', 0) or 0) * (p.get('standard_price', 0) or 0) for p in products)
+            except Exception as e:
+                logger.warning("Inventory stats skipping client: %s", e)
 
         return {
             "total_products": total_products,

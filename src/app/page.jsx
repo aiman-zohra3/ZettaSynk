@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { motion, useInView, AnimatePresence } from 'framer-motion';
 import {
   Zap, Bot, BarChart3, ShieldCheck, ArrowRight,
@@ -147,6 +148,8 @@ export default function LandingPage() {
     return () => window.removeEventListener('scroll', fn);
   }, []);
 
+  
+
   const nav = [
     { label: 'Features', href: '#features' },
     { label: 'Modules', href: '#modules' },
@@ -171,14 +174,14 @@ export default function LandingPage() {
       >
         <div className="max-w-7xl mx-auto px-6 lg:px-8 flex items-center justify-between h-16 lg:h-20">
           {/* logo */}
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20 group-hover:shadow-blue-500/40 transition-shadow">
-              <Zap className="w-5 h-5 text-white" />
-            </div>
-            <span className="text-xl font-bold bg-gradient-to-r from-slate-900 to-slate-600 bg-clip-text text-transparent">
-              ZettaSynk
-            </span>
-          </Link>
+          <Image
+              src={'/logos/logo-light.svg'}
+              alt="ZettaSynk"
+              width={220}
+              height={86}
+              priority
+              className="object-contain"
+            />
 
           {/* desktop links */}
           <div className="hidden lg:flex items-center gap-8">
@@ -254,9 +257,12 @@ export default function LandingPage() {
           <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
             {/* ── left copy ── */}
             <div className="max-w-2xl">
-              <motion.div variants={fadeUp} initial="hidden" animate="visible" custom={0} className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-100 mb-6">
-                <Sparkles className="w-4 h-4 text-blue-600" />
-                <span className="text-sm font-medium text-blue-700">AI-Powered ERP Intelligence</span>
+              <motion.div variants={fadeUp} initial="hidden" animate="visible" custom={0} className="inline-flex flex-col sm:flex-row items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-100 mb-6">
+                <div className="inline-flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-blue-600" />
+                  <span className="text-sm font-medium text-blue-700">AI-Powered ERP Intelligence</span>
+                </div>
+                <motion.span initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }} className="text-xs text-slate-500 ml-1">Multi-Odoo accounts • Unified data across instances • Role-based access</motion.span>
               </motion.div>
 
               <motion.h1 variants={fadeUp} initial="hidden" animate="visible" custom={1} className="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-extrabold leading-[1.08] tracking-tight">
@@ -414,7 +420,7 @@ export default function LandingPage() {
           <motion.div initial="hidden" whileInView="visible" viewport={{ once: true }} variants={staggerContainer} className="grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-12">
             {[
               { value: 30, suffix: '+', label: 'AI-Powered Tools', icon: Bot },
-              { value: 4, suffix: '', label: 'ERP Modules', icon: Layers },
+              { value: 100, suffix: '+', label: 'Connected Instances', icon: Globe },
               { value: 99, suffix: '%', label: 'Uptime SLA', icon: ShieldCheck },
               { value: 5, suffix: ' min', label: 'Setup Time', icon: Clock },
             ].map((s, i) => (
@@ -456,16 +462,20 @@ export default function LandingPage() {
               { icon: TrendingUp, color: 'indigo', title: 'Sales Forecasting', desc: 'ML-powered predictive models analyze historical data to forecast revenue, identify trends, and recommend actions to boost your sales pipeline.' },
               { icon: BarChart3, color: 'purple', title: 'Real-Time Analytics', desc: 'Beautiful dashboards that update in real-time. Track KPIs, monitor performance, and drill down into any metric across all your ERP modules.' },
               { icon: Database, color: 'green', title: 'Odoo Integration', desc: 'Connect any Odoo instance (v14–v19) in minutes. Our MCP protocol syncs CRM, Sales, Inventory, HR, and more with zero downtime.' },
+              { icon: Globe, color: 'teal', title: 'Multi-Odoo Accounts', desc: 'Connect multiple Odoo instances and get a unified, consolidated view — cross-instance search, merged dashboards, and consolidated KPIs.' },
+              { icon: Lock, color: 'violet', title: 'Role-based Access', desc: 'Fine-grained roles & permissions, user provisioning (Supabase), SSO support, and audit logging — control who can see and act on ERP data.' },
               { icon: Workflow, color: 'orange', title: 'Workflow Automation', desc: 'Define intelligent workflows triggered by ERP events. Auto-route leads, reorder stock, escalate tickets — all powered by AI decision-making.' },
-              { icon: ShieldCheck, color: 'red', title: 'Enterprise Security', desc: 'SOC 2 compliant, end-to-end encryption, role-based access control, and audit logging. Your ERP data stays safe and private.' },
+              { icon: ShieldCheck, color: 'red', title: 'Enterprise Security', desc: 'SOC 2 compliant, end-to-end encryption, fine-grained role-based access control (RBAC), user provisioning via Supabase, and audit logging. Your ERP data stays safe and private.' },
             ].map((f, i) => {
               const cm = {
                 blue: 'bg-blue-100 text-blue-600 group-hover:bg-blue-600',
                 indigo: 'bg-indigo-100 text-indigo-600 group-hover:bg-indigo-600',
                 purple: 'bg-purple-100 text-purple-600 group-hover:bg-purple-600',
                 green: 'bg-green-100 text-green-600 group-hover:bg-green-600',
+                teal: 'bg-teal-100 text-teal-600 group-hover:bg-teal-600',
                 orange: 'bg-orange-100 text-orange-600 group-hover:bg-orange-600',
                 red: 'bg-red-100 text-red-600 group-hover:bg-red-600',
+                violet: 'bg-violet-100 text-violet-600 group-hover:bg-violet-600',
               };
               return (
                 <motion.div key={f.title} variants={scaleIn} custom={i} className="group relative bg-white rounded-2xl border border-slate-200 p-7 hover:border-blue-200 hover:shadow-xl hover:shadow-blue-500/5 transition-all duration-500">
@@ -523,7 +533,7 @@ export default function LandingPage() {
             {[
               {
                 title: 'CRM — Customer Relationship Management',
-                desc: 'Manage your entire sales pipeline with AI. Track leads, contacts, opportunities, and activities. The AI agent can create, update, and qualify leads in real-time.',
+                desc: 'Manage your entire sales pipeline with AI. Unified data across multiple Odoo instances lets you see leads and contacts from all subsidiaries in one place. The AI agent can create, update, and qualify leads in real-time across instances.',
                 tools: ['crm_get_leads', 'crm_create_lead', 'crm_update_lead', 'crm_get_contacts', 'crm_create_contact', 'crm_get_activities', 'crm_get_pipeline'],
                 icon: Users,
                 stats: [{ label: 'Pipeline Stages', value: '7' }, { label: 'AI Tools', value: '9' }, { label: 'Automation Rules', value: '12' }],
@@ -537,14 +547,14 @@ export default function LandingPage() {
               },
               {
                 title: 'Inventory — Stock & Warehouse Control',
-                desc: 'Real-time inventory tracking with AI-powered demand forecasting. Monitor stock levels, manage transfers, and prevent stockouts with predictive alerts.',
+                desc: 'Real-time inventory tracking with AI-powered demand forecasting. Consolidate stock across multiple Odoo instances, manage transfers, and prevent stockouts with predictive alerts.',
                 tools: ['inventory_get_products', 'inventory_get_stock_levels', 'inventory_create_transfer', 'inventory_validate_transfer', 'inventory_update_quantity'],
                 icon: Package,
                 stats: [{ label: 'Warehouses', value: '∞' }, { label: 'AI Tools', value: '8' }, { label: 'Alert Types', value: '6' }],
               },
               {
                 title: 'HR — Human Resources Management',
-                desc: 'Streamline employee management with AI. From onboarding to performance tracking, manage departments, contracts, attendance, and leave — all via natural language.',
+                desc: 'Streamline employee management with AI. Consolidate employee records across business units, automate onboarding, and manage contracts, attendance, and leave via natural language.',
                 tools: ['hr_get_employees', 'hr_create_employee', 'hr_update_employee', 'hr_get_departments', 'hr_get_contracts', 'hr_get_stats'],
                 icon: Users,
                 stats: [{ label: 'HR Models', value: '8' }, { label: 'AI Tools', value: '7' }, { label: 'Automations', value: '5' }],
@@ -714,6 +724,15 @@ export default function LandingPage() {
                 Not Just a Chatbot — <br />
                 <span className="bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">A True AI Agent</span>
               </motion.h2>
+              <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.18 }} className="mt-3 inline-flex items-center gap-3">
+                <div className="px-3 py-1 rounded-full bg-slate-800/60 border border-slate-700/40 text-xs text-slate-200 inline-flex items-center gap-2">
+                  <Globe className="w-3.5 h-3.5 text-teal-300" />
+                  Unified data across Odoo instances
+                </div>
+                <motion.div animate={{ x: [0, 6, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }} className="text-xs text-slate-400">
+                  Consolidated KPIs • Cross-instance search
+                </motion.div>
+              </motion.div>
               <motion.p variants={fadeUp} custom={2} className="mt-4 text-slate-400 leading-relaxed text-lg">
                 Our AI doesn&apos;t just answer questions — it takes action. Powered by 30+ MCP tools, it reads, creates, updates, and deletes records directly in your Odoo instance.
               </motion.p>
@@ -878,6 +897,7 @@ export default function LandingPage() {
           <motion.div variants={fadeUp} custom={2} className="space-y-3">
             <FAQItem q="Which versions of Odoo are supported?" a="ZettaSynk supports Odoo versions 14 through 19 (including saas builds). We connect via the standard XML-RPC API, so any Odoo instance with API access enabled will work — whether it's Odoo.com hosted, on-premise, or Odoo.sh." />
             <FAQItem q="Is my ERP data secure?" a="Absolutely. We use end-to-end encryption (TLS 1.3) for all API communication. Your credentials are stored with AES-256 encryption, and we never store your ERP data permanently — it's fetched in real-time. Role-based access control ensures only authorized team members can access specific modules." />
+            <FAQItem q="How does Role-Based Access work?" a="ZettaSynk integrates with Supabase for user provisioning and supports roles mapped to permissions (CRM, Finance, Admin, etc.). Admins can invite users, assign roles, enable SSO (SAML) on Enterprise plans, and review an audit trail of user actions." />
             <FAQItem q="Can the AI agent modify data in my Odoo?" a="Yes — that's what makes ZettaSynk unique. Our AI agent can create, read, update, and delete records across CRM, Sales, Inventory, and HR modules. Every action is logged in an audit trail, and you can configure read-only mode if you prefer." />
             <FAQItem q="How does the sales forecasting work?" a="Our ML models analyze your historical sales data (orders, revenue, seasonality patterns) to generate forecasts. The models continuously learn and improve as more data becomes available. You'll see predictions for revenue, demand, and optimal stock levels." />
             <FAQItem q="Can I connect multiple Odoo instances?" a="Yes! On the Professional and Enterprise plans, you can connect unlimited Odoo instances. This is ideal for companies managing multiple subsidiaries or business units on separate Odoo databases." />

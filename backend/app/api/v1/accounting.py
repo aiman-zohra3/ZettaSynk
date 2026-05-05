@@ -355,9 +355,49 @@ class FollowupSendRequest(BaseModel):
 
 def _get_client():
     odoo = get_odoo_service()
-    if not odoo or not odoo.client:
-        raise HTTPException(status_code=503, detail="Odoo service not available")
-    return odoo.client
+    if odoo and odoo.client:
+        return odoo.client
+    try:
+        from app.services.odoo_connections import get_active_clients
+        clients = get_active_clients()
+        if clients:
+            if odoo: odoo.client = clients[0]
+            return clients[0]
+    except Exception:
+        pass
+    raise HTTPException(status_code=503, detail="No Odoo connection available. Add one via Admin → Connectors.")
+
+
+def _get_all_clients():
+    from app.services.multi_client import get_all_clients_or_raise
+    return get_all_clients_or_raise()
+
+
+def _mc_search_read(model: str, domain: list, fields: list, limit: int = 50,
+                    offset: int = 0, order: str = None) -> tuple:
+    """Multi-client search_read: queries ALL active Odoo connections, merges results.
+    Returns (records_list, total_count)."""
+    try:
+        all_clients = _get_all_clients()
+    except Exception:
+        return [], 0
+
+    all_records = []
+    total = 0
+    kwargs = {"fields": fields, "limit": limit, "offset": offset}
+    if order:
+        kwargs["order"] = order
+
+    for client in all_clients:
+        try:
+            records = client.search_read(model, domain, **kwargs)
+            count = client.search_count(model, domain)
+            all_records.extend(records)
+            total += count
+        except Exception as e:
+            logger.warning("_mc_search_read skipping client for %s: %s", model, e)
+
+    return all_records, total
 
 
 def _resolve_partner(client, partner_name: str = None, partner_id: int = None) -> int:
@@ -396,70 +436,70 @@ def _resolve_journal(client, journal_name: str = None, journal_id: int = None,
 @router.get("/dashboard")
 def get_dashboard():
     """
-    Accounting KPI dashboard:
-    - Outstanding receivables (unpaid customer invoices)
-    - Outstanding payables (unpaid vendor bills)
-    - Overdue invoices count + amount
-    - Total revenue (posted invoices)
-    - Payments this month
-    - Draft documents count
-    - Bank journal balances
+    Accounting KPI dashboard — aggregated across all Odoo connections.
     """
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
         today = date.today().isoformat()
         first_of_month = date.today().replace(day=1).isoformat()
 
-        # Revenue
-        rev = client.search_read("account.move",
-                                  [("move_type", "=", "out_invoice"), ("state", "=", "posted")],
-                                  fields=["amount_total"], limit=2000)
-        total_revenue = round(sum(r.get("amount_total", 0) for r in rev), 2)
+        total_revenue = 0
+        total_receivables = 0
+        total_payables = 0
+        overdue_count = 0
+        overdue_amount = 0
+        payments_total = 0
+        draft_count = 0
+        total_invoices = 0
+        total_bills = 0
+        bank_journals = []
 
-        # Receivables
-        ar = client.search_read("account.move",
-                                 [("move_type", "=", "out_invoice"), ("state", "=", "posted"),
-                                  ("payment_state", "in", ["not_paid", "partial"])],
-                                 fields=["amount_residual"], limit=2000)
-        total_receivables = round(sum(r.get("amount_residual", 0) for r in ar), 2)
+        for client in all_clients:
+            try:
+                rev = client.search_read("account.move",
+                    [("move_type", "=", "out_invoice"), ("state", "=", "posted")],
+                    fields=["amount_total"], limit=2000)
+                total_revenue += round(sum(r.get("amount_total", 0) for r in rev), 2)
 
-        # Payables
-        ap = client.search_read("account.move",
-                                 [("move_type", "=", "in_invoice"), ("state", "=", "posted"),
-                                  ("payment_state", "in", ["not_paid", "partial"])],
-                                 fields=["amount_residual"], limit=2000)
-        total_payables = round(sum(r.get("amount_residual", 0) for r in ap), 2)
+                ar = client.search_read("account.move",
+                    [("move_type", "=", "out_invoice"), ("state", "=", "posted"),
+                     ("payment_state", "in", ["not_paid", "partial"])],
+                    fields=["amount_residual"], limit=2000)
+                total_receivables += round(sum(r.get("amount_residual", 0) for r in ar), 2)
 
-        # Overdue
-        overdue = client.search_read("account.move",
-                                      [("move_type", "=", "out_invoice"), ("state", "=", "posted"),
-                                       ("payment_state", "in", ["not_paid", "partial"]),
-                                       ("invoice_date_due", "<", today)],
-                                      fields=["amount_residual"], limit=500)
-        overdue_count = len(overdue)
-        overdue_amount = round(sum(r.get("amount_residual", 0) for r in overdue), 2)
+                ap = client.search_read("account.move",
+                    [("move_type", "=", "in_invoice"), ("state", "=", "posted"),
+                     ("payment_state", "in", ["not_paid", "partial"])],
+                    fields=["amount_residual"], limit=2000)
+                total_payables += round(sum(r.get("amount_residual", 0) for r in ap), 2)
 
-        # Payments this month
-        payments_month = client.search_read("account.payment",
-                                             [("state", "=", "posted"), ("date", ">=", first_of_month)],
-                                             fields=["amount"], limit=2000)
-        payments_total = round(sum(p.get("amount", 0) for p in payments_month), 2)
+                overdue = client.search_read("account.move",
+                    [("move_type", "=", "out_invoice"), ("state", "=", "posted"),
+                     ("payment_state", "in", ["not_paid", "partial"]),
+                     ("invoice_date_due", "<", today)],
+                    fields=["amount_residual"], limit=500)
+                overdue_count += len(overdue)
+                overdue_amount += round(sum(r.get("amount_residual", 0) for r in overdue), 2)
 
-        # Draft docs
-        draft_count = client.search_count("account.move",
-                                           [("move_type", "in", ["out_invoice", "in_invoice"]),
-                                            ("state", "=", "draft")])
-        total_invoices = client.search_count("account.move",
-                                              [("move_type", "=", "out_invoice"), ("state", "=", "posted")])
-        total_bills = client.search_count("account.move",
-                                           [("move_type", "=", "in_invoice"), ("state", "=", "posted")])
+                payments_month = client.search_read("account.payment",
+                    [("state", "=", "posted"), ("date", ">=", first_of_month)],
+                    fields=["amount"], limit=2000)
+                payments_total += round(sum(p.get("amount", 0) for p in payments_month), 2)
 
-        # Bank balances — get cash/bank journals
-        bank_journals = client.search_read("account.journal",
-                                            [("type", "in", ["bank", "cash"])],
-                                            fields=["name", "code", "type",
-                                                    "default_account_id", "currency_id"],
-                                            limit=20)
+                draft_count += client.search_count("account.move",
+                    [("move_type", "in", ["out_invoice", "in_invoice"]), ("state", "=", "draft")])
+                total_invoices += client.search_count("account.move",
+                    [("move_type", "=", "out_invoice"), ("state", "=", "posted")])
+                total_bills += client.search_count("account.move",
+                    [("move_type", "=", "in_invoice"), ("state", "=", "posted")])
+
+                bj = client.search_read("account.journal",
+                    [("type", "in", ["bank", "cash"])],
+                    fields=["name", "code", "type", "default_account_id", "currency_id"],
+                    limit=20)
+                bank_journals.extend(bj)
+            except Exception as e:
+                logger.warning("Dashboard skipping client: %s", e)
 
         return {
             "success": True,
@@ -499,9 +539,8 @@ def get_invoices(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """List customer invoices and credit notes"""
+    """List customer invoices and credit notes — aggregated across all connections."""
     try:
-        client = _get_client()
         domain = [("move_type", "in", [move_type] if move_type else ["out_invoice", "out_refund"])]
         if state:
             domain.append(("state", "=", state))
@@ -522,10 +561,9 @@ def get_invoices(
                        ("invoice_date_due", "<", today),
                        ("state", "=", "posted")]
 
-        records = client.search_read("account.move", domain,
-                                      fields=MOVE_FIELDS, limit=limit, offset=offset,
-                                      order="invoice_date desc, id desc")
-        total = client.search_count("account.move", domain)
+        records, total = _mc_search_read("account.move", domain, MOVE_FIELDS,
+                                         limit=limit, offset=offset,
+                                         order="invoice_date desc, id desc")
         return {"success": True, "data": records, "total": total,
                 "offset": offset, "limit": limit}
     except HTTPException:
@@ -821,9 +859,8 @@ def get_bills(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """List vendor bills and credit notes"""
+    """List vendor bills and credit notes — aggregated across all connections."""
     try:
-        client = _get_client()
         domain = [("move_type", "in", [move_type] if move_type else ["in_invoice", "in_refund"])]
         if state:
             domain.append(("state", "=", state))
@@ -844,10 +881,9 @@ def get_bills(
                        ("invoice_date_due", "<", today),
                        ("state", "=", "posted")]
 
-        records = client.search_read("account.move", domain,
-                                      fields=MOVE_FIELDS, limit=limit, offset=offset,
-                                      order="invoice_date desc, id desc")
-        total = client.search_count("account.move", domain)
+        records, total = _mc_search_read("account.move", domain, MOVE_FIELDS,
+                                         limit=limit, offset=offset,
+                                         order="invoice_date desc, id desc")
         return {"success": True, "data": records, "total": total,
                 "offset": offset, "limit": limit}
     except HTTPException:
@@ -938,9 +974,8 @@ def get_payments(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """List payments"""
+    """List payments — aggregated across all connections."""
     try:
-        client = _get_client()
         domain = []
         if payment_type:
             domain.append(("payment_type", "=", payment_type))
@@ -956,10 +991,9 @@ def get_payments(
         if date_to:
             domain.append(("date", "<=", date_to))
 
-        records = client.search_read("account.payment", domain,
-                                      fields=PAYMENT_FIELDS, limit=limit, offset=offset,
-                                      order="date desc, id desc")
-        total = client.search_count("account.payment", domain)
+        records, total = _mc_search_read("account.payment", domain, PAYMENT_FIELDS,
+                                         limit=limit, offset=offset,
+                                         order="date desc, id desc")
         return {"success": True, "data": records, "total": total,
                 "offset": offset, "limit": limit}
     except HTTPException:
@@ -1013,22 +1047,16 @@ def get_batch_payments(
 ):
     """List batch payments (account.batch.payment)"""
     try:
-        client = _get_client()
         domain = []
         if state:
             domain.append(("state", "=", state))
-        try:
-            records = client.search_read("account.batch.payment", domain,
-                                          fields=["name", "state", "journal_id", "date",
-                                                  "payment_method_id", "payment_ids",
-                                                  "amount", "currency_id"],
-                                          limit=limit, offset=offset, order="date desc")
-            total = client.search_count("account.batch.payment", domain)
-            return {"success": True, "data": records, "total": total,
-                    "offset": offset, "limit": limit}
-        except Exception:
-            return {"success": True, "data": [], "total": 0,
-                    "note": "account.batch.payment module not installed"}
+        records, total = _mc_search_read("account.batch.payment", domain,
+                                         ["name", "state", "journal_id", "date",
+                                          "payment_method_id", "payment_ids",
+                                          "amount", "currency_id"],
+                                         limit=limit, offset=offset, order="date desc")
+        return {"success": True, "data": records, "total": total,
+                "offset": offset, "limit": limit}
     except HTTPException:
         raise
     except Exception as e:
@@ -1052,7 +1080,6 @@ def get_bank_statements(
 ):
     """List bank statement lines (account.bank.statement.line)"""
     try:
-        client = _get_client()
         domain = []
         if journal:
             domain.append(("journal_id.name", "ilike", journal))
@@ -1063,10 +1090,9 @@ def get_bank_statements(
         if date_to:
             domain.append(("date", "<=", date_to))
 
-        records = client.search_read("account.bank.statement.line", domain,
-                                      fields=BANK_STMT_LINE_FIELDS,
-                                      limit=limit, offset=offset, order="date desc")
-        total = client.search_count("account.bank.statement.line", domain)
+        records, total = _mc_search_read("account.bank.statement.line", domain,
+                                          BANK_STMT_LINE_FIELDS,
+                                          limit=limit, offset=offset, order="date desc")
         return {"success": True, "data": records, "total": total,
                 "offset": offset, "limit": limit}
     except HTTPException:
@@ -1123,7 +1149,6 @@ def get_journal_entries(
 ):
     """List manual journal entries"""
     try:
-        client = _get_client()
         domain = [("move_type", "=", "entry")]
         if state:
             domain.append(("state", "=", state))
@@ -1136,10 +1161,9 @@ def get_journal_entries(
         if search:
             domain += ["|", ("name", "ilike", search), ("ref", "ilike", search)]
 
-        records = client.search_read("account.move", domain,
-                                      fields=MOVE_FIELDS, limit=limit, offset=offset,
-                                      order="date desc, id desc")
-        total = client.search_count("account.move", domain)
+        records, total = _mc_search_read("account.move", domain, MOVE_FIELDS,
+                                          limit=limit, offset=offset,
+                                          order="date desc, id desc")
         return {"success": True, "data": records, "total": total,
                 "offset": offset, "limit": limit}
     except HTTPException:
@@ -1254,7 +1278,6 @@ def get_chart_of_accounts(
 ):
     """Get Chart of Accounts"""
     try:
-        client = _get_client()
         domain = []
         if search:
             domain += ["|", ("name", "ilike", search), ("code", "ilike", search)]
@@ -1265,10 +1288,8 @@ def get_chart_of_accounts(
         if active is not None:
             domain.append(("deprecated", "=", not active))
 
-        records = client.search_read("account.account", domain,
-                                      fields=ACCOUNT_FIELDS, limit=limit, offset=offset,
-                                      order="code asc")
-        total = client.search_count("account.account", domain)
+        records, total = _mc_search_read("account.account", domain, ACCOUNT_FIELDS,
+                                          limit=limit, offset=offset, order="code asc")
         return {"success": True, "data": records, "total": total,
                 "offset": offset, "limit": limit}
     except HTTPException:
@@ -1339,7 +1360,6 @@ def get_taxes(
 ):
     """List taxes and optionally tax groups"""
     try:
-        client = _get_client()
         domain = []
         if type_tax_use:
             domain.append(("type_tax_use", "=", type_tax_use))
@@ -1348,18 +1368,20 @@ def get_taxes(
         if active is not None:
             domain.append(("active", "=", active))
 
-        records = client.search_read("account.tax", domain,
-                                      fields=TAX_FIELDS, limit=limit, offset=offset,
-                                      order="name asc")
-        total = client.search_count("account.tax", domain)
+        records, total = _mc_search_read("account.tax", domain, TAX_FIELDS,
+                                          limit=limit, offset=offset, order="name asc")
         result = {"success": True, "data": records, "total": total,
                   "offset": offset, "limit": limit}
         if include_groups:
-            groups = client.search_read("account.tax.group", [],
-                                         fields=["name", "sequence",
-                                                 "tax_payable_account_id",
-                                                 "tax_receivable_account_id"],
-                                         limit=50, order="sequence asc")
+            try:
+                clients = _get_all_clients()
+                groups = clients[0].search_read("account.tax.group", [],
+                                                 fields=["name", "sequence",
+                                                         "tax_payable_account_id",
+                                                         "tax_receivable_account_id"],
+                                                 limit=50, order="sequence asc") if clients else []
+            except Exception:
+                groups = []
             result["tax_groups"] = groups
         return result
     except HTTPException:
@@ -1423,14 +1445,12 @@ def get_fiscal_positions(
 ):
     """List fiscal positions"""
     try:
-        client = _get_client()
         domain = []
         if search:
             domain.append(("name", "ilike", search))
-        records = client.search_read("account.fiscal.position", domain,
-                                      fields=FISCAL_POS_FIELDS, limit=limit, offset=offset,
-                                      order="name asc")
-        total = client.search_count("account.fiscal.position", domain)
+        records, total = _mc_search_read("account.fiscal.position", domain,
+                                          FISCAL_POS_FIELDS, limit=limit, offset=offset,
+                                          order="name asc")
         return {"success": True, "data": records, "total": total,
                 "offset": offset, "limit": limit}
     except HTTPException:
@@ -1490,14 +1510,12 @@ def get_payment_terms(
 ):
     """List payment terms"""
     try:
-        client = _get_client()
         domain = []
         if search:
             domain.append(("name", "ilike", search))
-        records = client.search_read("account.payment.term", domain,
-                                      fields=PAYMENT_TERM_FIELDS, limit=limit, offset=offset,
-                                      order="name asc")
-        total = client.search_count("account.payment.term", domain)
+        records, total = _mc_search_read("account.payment.term", domain,
+                                          PAYMENT_TERM_FIELDS, limit=limit, offset=offset,
+                                          order="name asc")
         return {"success": True, "data": records, "total": total}
     except HTTPException:
         raise
@@ -1554,20 +1572,14 @@ def get_analytic_plans(
 ):
     """List analytic plans (account.analytic.plan)"""
     try:
-        client = _get_client()
         domain = []
         if search:
             domain.append(("name", "ilike", search))
-        try:
-            records = client.search_read("account.analytic.plan", domain,
-                                          fields=["name", "code", "parent_id", "color",
-                                                  "default_applicability", "company_id"],
+        records, total = _mc_search_read("account.analytic.plan", domain,
+                                          ["name", "code", "parent_id", "color",
+                                           "default_applicability", "company_id"],
                                           limit=limit, offset=offset, order="name asc")
-            total = client.search_count("account.analytic.plan", domain)
-            return {"success": True, "data": records, "total": total}
-        except Exception:
-            return {"success": True, "data": [],
-                    "note": "account.analytic.plan not installed"}
+        return {"success": True, "data": records, "total": total}
     except HTTPException:
         raise
     except Exception as e:
@@ -1626,21 +1638,15 @@ def get_analytic_accounts(
 ):
     """List analytic accounts"""
     try:
-        client = _get_client()
         domain = []
         if search:
             domain += ["|", ("name", "ilike", search), ("code", "ilike", search)]
         if plan_id:
             domain.append(("plan_id", "=", plan_id))
-        try:
-            records = client.search_read("account.analytic.account", domain,
-                                          fields=ANALYTIC_ACCOUNT_FIELDS,
+        records, total = _mc_search_read("account.analytic.account", domain,
+                                          ANALYTIC_ACCOUNT_FIELDS,
                                           limit=limit, offset=offset, order="name asc")
-            total = client.search_count("account.analytic.account", domain)
-            return {"success": True, "data": records, "total": total}
-        except Exception:
-            return {"success": True, "data": [],
-                    "note": "account.analytic.account not installed"}
+        return {"success": True, "data": records, "total": total}
     except HTTPException:
         raise
     except Exception as e:
@@ -1697,7 +1703,6 @@ def get_analytic_items(
 ):
     """List analytic lines / items"""
     try:
-        client = _get_client()
         domain = []
         if account_id:
             domain.append(("account_id", "=", account_id))
@@ -1707,16 +1712,11 @@ def get_analytic_items(
             domain.append(("date", "<=", date_to))
         if search:
             domain.append(("name", "ilike", search))
-        try:
-            records = client.search_read("account.analytic.line", domain,
-                                          fields=["name", "date", "account_id", "partner_id",
-                                                  "amount", "unit_amount", "company_id"],
+        records, total = _mc_search_read("account.analytic.line", domain,
+                                          ["name", "date", "account_id", "partner_id",
+                                           "amount", "unit_amount", "company_id"],
                                           limit=limit, offset=offset, order="date desc")
-            total = client.search_count("account.analytic.line", domain)
-            return {"success": True, "data": records, "total": total}
-        except Exception:
-            return {"success": True, "data": [],
-                    "note": "account.analytic.line not installed"}
+        return {"success": True, "data": records, "total": total}
     except HTTPException:
         raise
     except Exception as e:
@@ -1736,16 +1736,13 @@ def get_assets(
 ):
     """List fixed assets"""
     try:
-        client = _get_client()
         domain = []
         if state:
             domain.append(("state", "=", state))
         if search:
             domain.append(("name", "ilike", search))
-        records = client.search_read("account.asset", domain,
-                                      fields=ASSET_FIELDS, limit=limit, offset=offset,
-                                      order="date desc")
-        total = client.search_count("account.asset", domain)
+        records, total = _mc_search_read("account.asset", domain, ASSET_FIELDS,
+                                          limit=limit, offset=offset, order="date desc")
         return {"success": True, "data": records, "total": total,
                 "offset": offset, "limit": limit}
     except HTTPException:
@@ -1858,24 +1855,18 @@ def get_deferred(
 ):
     """List deferred revenue or deferred expenses"""
     try:
-        client = _get_client()
         model = ("account.deferred.revenue" if deferred_type == "revenue"
                  else "account.deferred.expense")
         domain = []
         if state:
             domain.append(("state", "=", state))
-        try:
-            records = client.search_read(model, domain,
-                                          fields=["name", "state", "date_start", "date_end",
-                                                  "amount_total", "move_ids", "account_id",
-                                                  "journal_id", "company_id"],
+        records, total = _mc_search_read(model, domain,
+                                          ["name", "state", "date_start", "date_end",
+                                           "amount_total", "move_ids", "account_id",
+                                           "journal_id", "company_id"],
                                           limit=limit, offset=offset, order="date_start desc")
-            total = client.search_count(model, domain)
-            return {"success": True, "data": records, "total": total,
-                    "deferred_type": deferred_type}
-        except Exception:
-            return {"success": True, "data": [], "total": 0,
-                    "note": f"{model} module may not be installed"}
+        return {"success": True, "data": records, "total": total,
+                "deferred_type": deferred_type}
     except HTTPException:
         raise
     except Exception as e:
@@ -1894,19 +1885,12 @@ def get_budgets(
 ):
     """List budgets"""
     try:
-        client = _get_client()
         domain = []
         if state:
             domain.append(("state", "=", state))
-        try:
-            records = client.search_read("crossovered.budget", domain,
-                                          fields=BUDGET_FIELDS, limit=limit, offset=offset,
-                                          order="date_from desc")
-            total = client.search_count("crossovered.budget", domain)
-            return {"success": True, "data": records, "total": total}
-        except Exception:
-            return {"success": True, "data": [], "total": 0,
-                    "note": "Budget module not installed"}
+        records, total = _mc_search_read("crossovered.budget", domain, BUDGET_FIELDS,
+                                          limit=limit, offset=offset, order="date_from desc")
+        return {"success": True, "data": records, "total": total}
     except HTTPException:
         raise
     except Exception as e:
@@ -1968,25 +1952,22 @@ def get_currencies(
 ):
     """List currencies and optionally exchange rates"""
     try:
-        client = _get_client()
         domain = []
         if active_only:
             domain.append(("active", "=", True))
         if currency_code:
             domain.append(("name", "=", currency_code.upper()))
-        records = client.search_read("res.currency", domain,
-                                      fields=CURRENCY_FIELDS, limit=limit, offset=offset,
-                                      order="name asc")
-        total = client.search_count("res.currency", domain)
+        records, total = _mc_search_read("res.currency", domain, CURRENCY_FIELDS,
+                                          limit=limit, offset=offset, order="name asc")
         result = {"success": True, "data": records, "total": total}
         if include_rates and records:
-            cids = [r["id"] for r in records]
-            rates = client.search_read("res.currency.rate",
-                                        [("currency_id", "in", cids)],
-                                        fields=["currency_id", "name", "rate", "company_id"],
-                                        limit=500, order="name desc")
+            cids = list({r["id"] for r in records})
+            rates_all, _ = _mc_search_read("res.currency.rate",
+                                            [("currency_id", "in", cids)],
+                                            ["currency_id", "name", "rate", "company_id"],
+                                            limit=500, order="name desc")
             rate_map = {}
-            for rate in rates:
+            for rate in rates_all:
                 cid = rate["currency_id"][0] if isinstance(rate["currency_id"], list) else rate["currency_id"]
                 if cid not in rate_map:
                     rate_map[cid] = rate

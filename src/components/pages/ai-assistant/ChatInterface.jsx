@@ -38,8 +38,8 @@ const aiInsights = [
     category: "ai"
   },
   {
-    title: "4 Modules Live",
-    insight: "CRM, Sales, Inventory & HR — 30 MCP tools for leads, orders, stock, employees & more.",
+    title: "8 Modules Live",
+    insight: "CRM, Sales, Inventory, HR, Finance, Analytics, Workflows & Forecasting — full MCP tool coverage across your entire ERP.",
     confidence: 100,
     category: "tools"
   },
@@ -55,7 +55,7 @@ export function ChatInterface() {
   const [messages, setMessages] = useState([
     {
       id: 1,
-      message: "Hello! I'm your AI assistant powered by **MCP (Model Context Protocol)**. I can query your **Odoo ERP** in real-time across multiple modules:\n\n- **CRM**: Leads, pipeline, contacts & stages\n- **Sales**: Orders, quotations, products & customers\n- **Inventory**: Stock levels, warehouses & transfers\n- **HR**: Employees, departments & job positions\n\nWhat would you like to know?",
+      message: "Hello! I'm your AI assistant powered by **MCP (Model Context Protocol)**. I can query your **Odoo ERP** in real-time across all business modules:\n\n- **CRM**: Leads, pipeline, contacts & stages\n- **Sales**: Orders, quotations, products & customers\n- **Inventory**: Stock levels, warehouses & transfers\n- **HR**: Employees, departments & job positions\n- **Finance / Accounting**: Invoices, payments, journal entries & P&L\n- **Analytics**: KPIs, trends & business intelligence\n- **Workflows**: Automation status, execution logs & follow-ups\n- **Forecasting**: Demand forecasting & predictive insights\n\nWhat would you like to know?",
       type: 'assistant',
       timestamp: new Date().toISOString(),
     }

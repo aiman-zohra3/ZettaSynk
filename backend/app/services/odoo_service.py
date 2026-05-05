@@ -598,8 +598,25 @@ _odoo_service: Optional[OdooService] = None
 
 
 def get_odoo_service() -> OdooService:
-    """Get or create Odoo service singleton"""
+    """
+    Get or create Odoo service singleton.
+    Priority:
+      1. Credentials from .env (ODOO_URL / ODOO_DB / ODOO_USERNAME / ODOO_PASSWORD)
+      2. First active+connected entry from the Supabase odoo_connections pool
+    """
     global _odoo_service
     if _odoo_service is None:
         _odoo_service = OdooService()
+
+    # If env-based client is absent, fall back to the Supabase connection pool
+    if not _odoo_service.client:
+        try:
+            from app.services.odoo_connections import get_active_clients
+            clients = get_active_clients()
+            if clients:
+                _odoo_service.client = clients[0]
+                logger.info("get_odoo_service: using pool client (Supabase connection)")
+        except Exception as e:
+            logger.warning("get_odoo_service pool fallback failed: %s", e)
+
     return _odoo_service

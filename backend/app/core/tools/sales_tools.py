@@ -318,26 +318,50 @@ def _format_line(l):
 
 # ─── Executor ─────────────────────────────────────────────────────────────────
 
+def _get_all_clients_for_tools(primary_client):
+    from app.services.multi_client import get_all_clients
+    clients = get_all_clients()
+    return clients if clients else ([primary_client] if primary_client else [])
+
+
 async def execute_sales_tool(tool_name: str, arguments: dict, client, **kwargs) -> dict:
     """Execute any Sales tool. Called by the central dispatcher."""
     logger.info(f"▶ execute_sales_tool: {tool_name} | args={json.dumps(arguments, default=str)}")
 
+    # Read tools aggregate from all clients
+    read_tools = {"sales_get_orders", "sales_get_order_detail", "sales_get_products",
+                  "sales_get_customers", "sales_get_stats"}
+    if tool_name in read_tools:
+        all_clients = _get_all_clients_for_tools(client)
+        if not all_clients:
+            return {"error": "Odoo not connected"}
+        try:
+            if tool_name == "sales_get_orders":
+                return await _multi_sales_aggregate(tool_name, arguments, all_clients,
+                    _sales_get_orders, "orders")
+            elif tool_name == "sales_get_order_detail":
+                # Order detail needs to try each client until found
+                return await _multi_sales_find(arguments, all_clients, _sales_get_order_detail)
+            elif tool_name == "sales_get_products":
+                return await _multi_sales_aggregate(tool_name, arguments, all_clients,
+                    _sales_get_products, "products")
+            elif tool_name == "sales_get_customers":
+                return await _multi_sales_aggregate(tool_name, arguments, all_clients,
+                    _sales_get_customers, "customers")
+            elif tool_name == "sales_get_stats":
+                return await _multi_sales_get_stats(all_clients)
+        except Exception as e:
+            import traceback
+            logger.error(f"❌ {tool_name} exception: {e}\n{traceback.format_exc()}")
+            return {"error": str(e)}
+
+    # Write tools use single client
     if not client:
         logger.error(f"❌ {tool_name}: Odoo client is None — not connected")
         return {"error": "Odoo not connected"}
 
     try:
-        if tool_name == "sales_get_orders":
-            return await _sales_get_orders(arguments, client)
-        elif tool_name == "sales_get_order_detail":
-            return await _sales_get_order_detail(arguments, client)
-        elif tool_name == "sales_get_products":
-            return await _sales_get_products(arguments, client)
-        elif tool_name == "sales_get_customers":
-            return await _sales_get_customers(arguments, client)
-        elif tool_name == "sales_get_stats":
-            return await _sales_get_stats(client)
-        elif tool_name == "sales_create_order":
+        if tool_name == "sales_create_order":
             return await _sales_create_order(arguments, client)
         elif tool_name == "sales_confirm_order":
             return await _sales_confirm_order(arguments, client)
@@ -350,6 +374,57 @@ async def execute_sales_tool(tool_name: str, arguments: dict, client, **kwargs) 
         import traceback
         logger.error(f"❌ {tool_name} exception: {e}\n{traceback.format_exc()}")
         return {"error": str(e)}
+
+
+async def _multi_sales_aggregate(tool_name, args, clients, handler, key):
+    """Aggregate list results from all clients."""
+    all_items = []
+    total = 0
+    for client in clients:
+        try:
+            r = await handler(args, client)
+            all_items.extend(r.get(key, []))
+            total += r.get("total", 0)
+        except Exception as e:
+            logger.warning(f"{tool_name} skipping client: {e}")
+    return {key: all_items, "total": total, "returned": len(all_items)}
+
+
+async def _multi_sales_find(args, clients, handler):
+    """Try each client until one returns a result (for single-record lookups)."""
+    for client in clients:
+        try:
+            r = await handler(args, client)
+            if not r.get("error"):
+                return r
+        except Exception:
+            pass
+    return {"error": "Order not found in any connected Odoo account"}
+
+
+async def _multi_sales_get_stats(clients):
+    """Aggregate sales stats across all clients."""
+    merged = {"total_orders": 0, "quotations": 0, "confirmed_orders": 0, "done_orders": 0,
+              "cancelled_orders": 0, "total_revenue": 0, "quotation_pipeline": 0,
+              "conversion_rate": 0, "total_products": 0, "top_customers": [], "top_products": []}
+    for client in clients:
+        try:
+            r = await _sales_get_stats(client)
+            for k in ["total_orders", "quotations", "confirmed_orders", "done_orders",
+                      "cancelled_orders", "total_revenue", "quotation_pipeline", "total_products"]:
+                merged[k] += r.get(k, 0)
+            merged["top_customers"].extend(r.get("top_customers", []))
+            merged["top_products"].extend(r.get("top_products", []))
+        except Exception as e:
+            logger.warning("sales_get_stats skipping client: %s", e)
+    # Recalculate conversion
+    if merged["total_orders"] > 0:
+        merged["conversion_rate"] = round(
+            (merged["confirmed_orders"] + merged["done_orders"]) / merged["total_orders"] * 100, 1)
+    # Sort and limit top lists
+    merged["top_customers"] = sorted(merged["top_customers"], key=lambda x: x.get("revenue", 0), reverse=True)[:5]
+    merged["top_products"] = sorted(merged["top_products"], key=lambda x: x.get("revenue", 0), reverse=True)[:5]
+    return merged
 
 
 # ─── Individual Handlers ──────────────────────────────────────────────────────

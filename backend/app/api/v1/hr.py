@@ -157,9 +157,22 @@ class EmployeeSkillRequest(BaseModel):
 
 def _get_client():
     odoo = get_odoo_service()
-    if not odoo or not odoo.client:
-        raise HTTPException(status_code=503, detail="Odoo service not available")
-    return odoo.client
+    if odoo and odoo.client:
+        return odoo.client
+    try:
+        from app.services.odoo_connections import get_active_clients
+        clients = get_active_clients()
+        if clients:
+            if odoo: odoo.client = clients[0]
+            return clients[0]
+    except Exception:
+        pass
+    raise HTTPException(status_code=503, detail="No Odoo connection available. Add one via Admin → Connectors.")
+
+
+def _get_all_clients():
+    from app.services.multi_client import get_all_clients_or_raise
+    return get_all_clients_or_raise()
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -175,9 +188,9 @@ def get_employees(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """List employees with filtering"""
+    """List employees — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
         domain = [('active', '=', active)]
         if search:
             domain += ['|', '|', ('name', 'ilike', search),
@@ -188,13 +201,21 @@ def get_employees(
         if employee_type:
             domain.append(('employee_type', '=', employee_type))
 
-        employees = client.search_read(
-            'hr.employee', domain,
-            fields=EMPLOYEE_FIELDS, limit=limit, offset=offset,
-            order='name ASC'
-        )
-        total = client.search_count('hr.employee', domain)
-        return {"employees": employees, "total": total, "returned": len(employees)}
+        all_employees = []
+        total = 0
+        for client in all_clients:
+            try:
+                employees = client.search_read(
+                    'hr.employee', domain,
+                    fields=EMPLOYEE_FIELDS, limit=limit, offset=offset,
+                    order='name ASC'
+                )
+                count = client.search_count('hr.employee', domain)
+                all_employees.extend(employees)
+                total += count
+            except Exception as e:
+                logger.warning("Employees fetch skipping client: %s", e)
+        return {"employees": all_employees, "total": total, "returned": len(all_employees)}
     except HTTPException:
         raise
     except Exception as e:
@@ -594,72 +615,59 @@ def get_work_locations():
 
 @router.get("/stats")
 def get_hr_stats():
-    """Get HR dashboard stats"""
+    """Get HR dashboard stats — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
 
-        # Total / active employees
-        total_active = client.search_count('hr.employee', [('active', '=', True)])
-        total_archived = client.search_count('hr.employee', [('active', '=', False)])
-
-        # Departments
-        total_depts = client.search_count('hr.department', [])
-
-        # Job positions
-        total_jobs = client.search_count('hr.job', [])
+        total_active = 0
+        total_archived = 0
+        total_depts = 0
+        total_jobs = 0
         total_recruiting = 0
-        jobs = client.search_read('hr.job', [], fields=['no_of_recruitment'])
-        for j in jobs:
-            total_recruiting += j.get('no_of_recruitment', 0)
-
-        # Department breakdown
-        depts = client.search_read(
-            'hr.department', [],
-            fields=['name', 'total_employee', 'color']
-        )
-        dept_breakdown = [
-            {'name': d['name'], 'count': d['total_employee'], 'id': d['id']}
-            for d in depts
-        ]
-
-        # Work location breakdown
-        work_locs = client.search_read(
-            'hr.work.location', [],
-            fields=['name', 'location_type']
-        )
-        employees_all = client.search_read(
-            'hr.employee', [('active', '=', True)],
-            fields=['work_location_id', 'department_id', 'sex',
-                    'employee_type', 'marital', 'certificate']
-        )
-
-        # Gender breakdown
+        total_skills = 0
+        dept_breakdown = []
         gender_counts = {}
-        for e in employees_all:
-            g = e.get('sex') or 'other'
-            gender_counts[g] = gender_counts.get(g, 0) + 1
-
-        # Marital status breakdown
         marital_counts = {}
-        for e in employees_all:
-            m = e.get('marital') or 'unknown'
-            marital_counts[m] = marital_counts.get(m, 0) + 1
-
-        # Education breakdown
         edu_counts = {}
-        for e in employees_all:
-            c = e.get('certificate') or 'other'
-            edu_counts[c] = edu_counts.get(c, 0) + 1
+        skill_type_breakdown = []
 
-        # Skills stats
-        total_skills = client.search_count('hr.employee.skill', [])
-        skill_types = client.search_read(
-            'hr.skill.type', [], fields=['name', 'skill_ids']
-        )
-        skill_type_breakdown = [
-            {'name': st['name'], 'count': len(st.get('skill_ids', [])), 'id': st['id']}
-            for st in skill_types
-        ]
+        for client in all_clients:
+            try:
+                total_active += client.search_count('hr.employee', [('active', '=', True)])
+                total_archived += client.search_count('hr.employee', [('active', '=', False)])
+                total_depts += client.search_count('hr.department', [])
+                total_jobs += client.search_count('hr.job', [])
+
+                jobs = client.search_read('hr.job', [], fields=['no_of_recruitment'])
+                for j in jobs:
+                    total_recruiting += j.get('no_of_recruitment', 0)
+
+                depts = client.search_read('hr.department', [], fields=['name', 'total_employee', 'color'])
+                dept_breakdown.extend([
+                    {'name': d['name'], 'count': d['total_employee'], 'id': d['id']}
+                    for d in depts
+                ])
+
+                employees_all = client.search_read(
+                    'hr.employee', [('active', '=', True)],
+                    fields=['sex', 'marital', 'certificate']
+                )
+                for e in employees_all:
+                    g = e.get('sex') or 'other'
+                    gender_counts[g] = gender_counts.get(g, 0) + 1
+                    m = e.get('marital') or 'unknown'
+                    marital_counts[m] = marital_counts.get(m, 0) + 1
+                    c = e.get('certificate') or 'other'
+                    edu_counts[c] = edu_counts.get(c, 0) + 1
+
+                total_skills += client.search_count('hr.employee.skill', [])
+                skill_types = client.search_read('hr.skill.type', [], fields=['name', 'skill_ids'])
+                skill_type_breakdown.extend([
+                    {'name': st['name'], 'count': len(st.get('skill_ids', [])), 'id': st['id']}
+                    for st in skill_types
+                ])
+            except Exception as e:
+                logger.warning("HR stats skipping client: %s", e)
 
         return {
             "total_employees": total_active,

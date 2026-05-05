@@ -129,9 +129,22 @@ class PricelistItemCreateRequest(BaseModel):
 
 def _get_client():
     odoo = get_odoo_service()
-    if not odoo or not odoo.client:
-        raise HTTPException(status_code=503, detail="Odoo service not available")
-    return odoo.client
+    if odoo and odoo.client:
+        return odoo.client
+    try:
+        from app.services.odoo_connections import get_active_clients
+        clients = get_active_clients()
+        if clients:
+            if odoo: odoo.client = clients[0]
+            return clients[0]
+    except Exception:
+        pass
+    raise HTTPException(status_code=503, detail="No Odoo connection available. Add one via Admin → Connectors.")
+
+
+def _get_all_clients():
+    from app.services.multi_client import get_all_clients_or_raise
+    return get_all_clients_or_raise()
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -145,22 +158,30 @@ def get_orders(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """List sale orders / quotations"""
+    """List sale orders / quotations — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
         domain = []
         if search:
             domain = ['|', ('name', 'ilike', search), ('partner_id.name', 'ilike', search)]
         if state:
             domain.append(('state', '=', state))
 
-        orders = client.search_read(
-            'sale.order', domain,
-            fields=ORDER_FIELDS, limit=limit, offset=offset,
-            order='create_date DESC'
-        )
-        total = client.search_count('sale.order', domain)
-        return {"orders": orders, "total": total, "returned": len(orders)}
+        all_orders = []
+        total = 0
+        for client in all_clients:
+            try:
+                orders = client.search_read(
+                    'sale.order', domain,
+                    fields=ORDER_FIELDS, limit=limit, offset=offset,
+                    order='create_date DESC'
+                )
+                count = client.search_count('sale.order', domain)
+                all_orders.extend(orders)
+                total += count
+            except Exception as e:
+                logger.warning("Orders fetch skipping client: %s", e)
+        return {"orders": all_orders, "total": total, "returned": len(all_orders)}
     except HTTPException:
         raise
     except Exception as e:
@@ -590,24 +611,31 @@ def delete_pricelist_item(pricelist_id: int, item_id: int):
 
 @router.get("/stats")
 def get_sales_stats():
-    """Get sales dashboard statistics"""
+    """Get sales dashboard statistics — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
+        total_quotations = 0
+        total_orders = 0
+        total_products = 0
+        total_customers = 0
+        total_revenue = 0
+        to_invoice = 0
 
-        total_quotations = client.search_count('sale.order', [('state', '=', 'draft')])
-        total_orders = client.search_count('sale.order', [('state', 'in', ['sale', 'done'])])
-        total_products = client.search_count('product.product', [('sale_ok', '=', True), ('active', '=', True)])
-        total_customers = client.search_count('res.partner', [])
+        for client in all_clients:
+            try:
+                total_quotations += client.search_count('sale.order', [('state', '=', 'draft')])
+                total_orders += client.search_count('sale.order', [('state', 'in', ['sale', 'done'])])
+                total_products += client.search_count('product.product', [('sale_ok', '=', True), ('active', '=', True)])
+                total_customers += client.search_count('res.partner', [])
 
-        # Revenue from confirmed orders
-        confirmed = client.search_read(
-            'sale.order', [('state', 'in', ['sale', 'done'])],
-            fields=['amount_total'], limit=500
-        )
-        total_revenue = sum(o.get('amount_total', 0) or 0 for o in confirmed)
-
-        # To-invoice count
-        to_invoice = client.search_count('sale.order', [('invoice_status', '=', 'to invoice')])
+                confirmed = client.search_read(
+                    'sale.order', [('state', 'in', ['sale', 'done'])],
+                    fields=['amount_total'], limit=500
+                )
+                total_revenue += sum(o.get('amount_total', 0) or 0 for o in confirmed)
+                to_invoice += client.search_count('sale.order', [('invoice_status', '=', 'to invoice')])
+            except Exception as e:
+                logger.warning("Sales stats skipping client: %s", e)
 
         return {
             "total_quotations": total_quotations,

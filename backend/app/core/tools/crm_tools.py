@@ -246,7 +246,20 @@ _CRM_READ_FIELDS = [
 ]
 
 
-# ─── Executor ─────────────────────────────────────────────────────────────────
+def _get_all_clients_for_tools(primary_client):
+    """Return list of all active OdooClient instances from the connection pool.
+    Falls back to primary_client if pool is unavailable."""
+    try:
+        from app.services.odoo_connections import get_active_clients, list_connections, _pool
+        get_active_clients()  # refresh pool
+        from app.services.odoo_connections import _pool as pool
+        if pool:
+            return list(pool.values())
+    except Exception as e:
+        logger.warning("Could not load pool for tool: %s", e)
+    if primary_client:
+        return [primary_client]
+    return []
 
 async def execute_crm_tool(tool_name: str, arguments: dict, client, **kwargs) -> dict:
     """
@@ -255,24 +268,33 @@ async def execute_crm_tool(tool_name: str, arguments: dict, client, **kwargs) ->
     """
     logger.info(f"▶ execute_crm_tool: {tool_name} | args={json.dumps(arguments, default=str)}")
 
+    # For READ tools, get ALL active clients (unified data)
+    read_tools = {"crm_get_leads", "crm_get_contacts", "crm_get_pipeline_stats", "crm_get_stages"}
+    if tool_name in read_tools:
+        all_clients = _get_all_clients_for_tools(client)
+        if not all_clients:
+            return {"error": "Odoo not connected"}
+        try:
+            if tool_name == "crm_get_leads":
+                return await _crm_get_leads(arguments, all_clients)
+            elif tool_name == "crm_get_contacts":
+                return await _crm_get_contacts(arguments, all_clients)
+            elif tool_name == "crm_get_pipeline_stats":
+                return await _crm_get_pipeline_stats(all_clients)
+            elif tool_name == "crm_get_stages":
+                return await _crm_get_stages(all_clients)
+        except Exception as e:
+            import traceback
+            logger.error(f"❌ {tool_name} exception: {e}\n{traceback.format_exc()}")
+            return {"error": str(e)}
+
+    # Write tools use single primary client
     if not client:
         logger.error(f"❌ {tool_name}: Odoo client is None — not connected")
         return {"error": "Odoo not connected"}
 
     try:
-        if tool_name == "crm_get_leads":
-            return await _crm_get_leads(arguments, client)
-
-        elif tool_name == "crm_get_contacts":
-            return await _crm_get_contacts(arguments, client)
-
-        elif tool_name == "crm_get_pipeline_stats":
-            return await _crm_get_pipeline_stats(client)
-
-        elif tool_name == "crm_get_stages":
-            return await _crm_get_stages(client)
-
-        elif tool_name == "crm_update_lead":
+        if tool_name == "crm_update_lead":
             return await _crm_update_lead(arguments, client)
 
         elif tool_name == "crm_create_lead":
@@ -292,7 +314,8 @@ async def execute_crm_tool(tool_name: str, arguments: dict, client, **kwargs) ->
 
 # ─── Individual handlers ───────────────────────────────────────────────────────
 
-async def _crm_get_leads(args: dict, client) -> dict:
+async def _crm_get_leads(args: dict, clients) -> dict:
+    """Fetch leads from ALL active Odoo clients and merge results."""
     domain = []
     if args.get("search"):
         domain = ['|', '|',
@@ -302,19 +325,31 @@ async def _crm_get_leads(args: dict, client) -> dict:
     if args.get("stage"):
         domain.append(('stage_id.name', '=', args['stage']))
     limit = min(args.get("limit", 10), 50)
-    leads = client.search_read(
-        'crm.lead', domain,
-        fields=['name', 'contact_name', 'partner_name', 'email_from',
-                'phone', 'stage_id', 'expected_revenue', 'probability',
-                'create_date', 'user_id'],
-        limit=limit, order='create_date DESC'
-    )
-    total = client.search_count('crm.lead', domain)
-    logger.info(f"crm_get_leads: returned {len(leads)}/{total}")
-    return {"leads": leads, "total": total, "returned": len(leads)}
+
+    all_leads = []
+    total = 0
+    for client in clients:
+        try:
+            leads = client.search_read(
+                'crm.lead', domain,
+                fields=['name', 'contact_name', 'partner_name', 'email_from',
+                        'phone', 'stage_id', 'expected_revenue', 'probability',
+                        'create_date', 'user_id'],
+                limit=limit, order='create_date DESC'
+            )
+            count = client.search_count('crm.lead', domain)
+            all_leads.extend(leads)
+            total += count
+        except Exception as e:
+            logger.warning("crm_get_leads skipping client: %s", e)
+
+    all_leads.sort(key=lambda x: x.get('create_date') or '', reverse=True)
+    logger.info(f"crm_get_leads: returned {len(all_leads)}/{total} (across {len(clients)} connections)")
+    return {"leads": all_leads, "total": total, "returned": len(all_leads)}
 
 
-async def _crm_get_contacts(args: dict, client) -> dict:
+async def _crm_get_contacts(args: dict, clients) -> dict:
+    """Fetch contacts from ALL active Odoo clients and merge results."""
     domain = []
     if args.get("search"):
         domain = ['|',
@@ -323,29 +358,53 @@ async def _crm_get_contacts(args: dict, client) -> dict:
     if args.get("is_company") is not None:
         domain.append(('is_company', '=', args['is_company']))
     limit = min(args.get("limit", 10), 50)
-    contacts = client.search_read(
-        'res.partner', domain,
-        fields=['name', 'email', 'phone', 'function', 'is_company',
-                'city', 'country_id', 'website'],
-        limit=limit, order='name ASC'
-    )
-    total = client.search_count('res.partner', domain)
-    logger.info(f"crm_get_contacts: returned {len(contacts)}/{total}")
-    return {"contacts": contacts, "total": total, "returned": len(contacts)}
+
+    all_contacts = []
+    total = 0
+    for client in clients:
+        try:
+            contacts = client.search_read(
+                'res.partner', domain,
+                fields=['name', 'email', 'phone', 'function', 'is_company',
+                        'city', 'country_id', 'website'],
+                limit=limit, order='name ASC'
+            )
+            count = client.search_count('res.partner', domain)
+            all_contacts.extend(contacts)
+            total += count
+        except Exception as e:
+            logger.warning("crm_get_contacts skipping client: %s", e)
+
+    logger.info(f"crm_get_contacts: returned {len(all_contacts)}/{total}")
+    return {"contacts": all_contacts, "total": total, "returned": len(all_contacts)}
 
 
-async def _crm_get_pipeline_stats(client) -> dict:
-    total_contacts = client.search_count('res.partner', [])
-    total_leads = client.search_count('crm.lead', [])
-    stages = client.search_read('crm.stage', [], fields=['name', 'sequence'], order='sequence ASC')
-    pipeline = []
-    for stage in stages:
-        count = client.search_count('crm.lead', [('stage_id', '=', stage['id'])])
-        sample = client.search_read('crm.lead', [('stage_id', '=', stage['id'])],
-                                    fields=['expected_revenue'], limit=100)
-        revenue = sum(l.get('expected_revenue', 0) or 0 for l in sample)
-        pipeline.append({"stage": stage['name'], "leads": count, "revenue": revenue})
-    won = next((p for p in pipeline if p['stage'].lower() == 'won'), {})
+async def _crm_get_pipeline_stats(clients) -> dict:
+    """Aggregate pipeline stats from ALL active Odoo clients."""
+    total_contacts = 0
+    total_leads = 0
+    pipeline_map = {}  # stage_name_lower -> dict
+
+    for client in clients:
+        try:
+            total_contacts += client.search_count('res.partner', [])
+            total_leads += client.search_count('crm.lead', [])
+            stages = client.search_read('crm.stage', [], fields=['name', 'sequence'], order='sequence ASC')
+            for stage in stages:
+                key = stage['name'].strip().lower()
+                count = client.search_count('crm.lead', [('stage_id', '=', stage['id'])])
+                sample = client.search_read('crm.lead', [('stage_id', '=', stage['id'])],
+                                            fields=['expected_revenue'], limit=100)
+                revenue = sum(l.get('expected_revenue', 0) or 0 for l in sample)
+                if key not in pipeline_map:
+                    pipeline_map[key] = {"stage": stage['name'], "leads": 0, "revenue": 0}
+                pipeline_map[key]["leads"] += count
+                pipeline_map[key]["revenue"] += revenue
+        except Exception as e:
+            logger.warning("crm_get_pipeline_stats skipping client: %s", e)
+
+    pipeline = list(pipeline_map.values())
+    won = next((p for p in pipeline if 'won' in p['stage'].lower()), {})
     return {
         "total_contacts": total_contacts,
         "total_leads": total_leads,
@@ -356,13 +415,28 @@ async def _crm_get_pipeline_stats(client) -> dict:
     }
 
 
-async def _crm_get_stages(client) -> dict:
-    stages = client.search_read('crm.stage', [], fields=['name', 'sequence'], order='sequence ASC')
-    for stage in stages:
-        stage['lead_count'] = client.search_count('crm.lead', [('stage_id', '=', stage['id'])])
-        sample = client.search_read('crm.lead', [('stage_id', '=', stage['id'])],
-                                    fields=['expected_revenue'], limit=100)
-        stage['total_revenue'] = sum(l.get('expected_revenue', 0) or 0 for l in sample)
+async def _crm_get_stages(clients) -> dict:
+    """Aggregate stages from ALL active Odoo clients, merged by name."""
+    merged = {}
+    for client in clients:
+        try:
+            stages = client.search_read('crm.stage', [], fields=['name', 'sequence'], order='sequence ASC')
+            for stage in stages:
+                key = stage['name'].strip().lower()
+                count = client.search_count('crm.lead', [('stage_id', '=', stage['id'])])
+                sample = client.search_read('crm.lead', [('stage_id', '=', stage['id'])],
+                                            fields=['expected_revenue'], limit=100)
+                rev = sum(l.get('expected_revenue', 0) or 0 for l in sample)
+                if key not in merged:
+                    merged[key] = {'id': stage['id'], 'name': stage['name'],
+                                   'sequence': stage.get('sequence', 0),
+                                   'lead_count': 0, 'total_revenue': 0}
+                merged[key]['lead_count'] += count
+                merged[key]['total_revenue'] += rev
+        except Exception as e:
+            logger.warning("crm_get_stages skipping client: %s", e)
+
+    stages = sorted(merged.values(), key=lambda s: s.get('sequence', 0))
     return {"stages": stages}
 
 

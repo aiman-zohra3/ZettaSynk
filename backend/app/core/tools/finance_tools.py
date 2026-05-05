@@ -1004,6 +1004,12 @@ _BUDGET_LINE_READ_FIELDS = [
 # EXECUTOR
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _get_all_clients_for_tools(primary_client):
+    from app.services.multi_client import get_all_clients
+    clients = get_all_clients()
+    return clients if clients else ([primary_client] if primary_client else [])
+
+
 async def execute_finance_tool(tool_name: str, arguments: dict, client, **kwargs) -> dict:
     """
     Execute any Accounting/Finance tool.
@@ -1011,52 +1017,40 @@ async def execute_finance_tool(tool_name: str, arguments: dict, client, **kwargs
     """
     logger.info(f"▶ execute_finance_tool: {tool_name} | args={json.dumps(arguments, default=str)}")
 
+    # Read tools aggregate from all clients
+    read_tools = {"accounting_get_invoices", "accounting_get_invoice_lines",
+                  "accounting_get_payments", "accounting_get_batch_payments",
+                  "accounting_get_bank_statements", "accounting_get_bank_statement_lines",
+                  "accounting_get_reconcile_models", "accounting_get_chart_of_accounts",
+                  "accounting_get_account_groups", "accounting_get_journals",
+                  "accounting_get_taxes", "accounting_get_fiscal_positions",
+                  "accounting_get_payment_terms", "accounting_get_analytic",
+                  "accounting_get_assets", "accounting_get_deferred",
+                  "accounting_get_budgets", "accounting_get_currencies",
+                  "accounting_get_stats"}
+
+    if tool_name in read_tools:
+        all_clients = _get_all_clients_for_tools(client)
+        if not all_clients:
+            return {"error": "Odoo not connected. Please check the Odoo service."}
+        try:
+            if tool_name == "accounting_get_stats":
+                return await _multi_finance_get_stats(all_clients)
+            # For most read tools, try each client and aggregate list results
+            return await _multi_finance_read(tool_name, arguments, all_clients)
+        except Exception as e:
+            import traceback
+            logger.error(f"❌ {tool_name} exception: {e}\n{traceback.format_exc()}")
+            return {"error": str(e)}
+
+    # Write tools use single client
     if not client:
         logger.error(f"❌ {tool_name}: Odoo client is None")
         return {"error": "Odoo not connected. Please check the Odoo service."}
 
     try:
-        # ── READ tools ─────────────────────────────────────────────────────
-        if tool_name == "accounting_get_invoices":
-            return await _get_invoices(arguments, client)
-        elif tool_name == "accounting_get_invoice_lines":
-            return await _get_invoice_lines(arguments, client)
-        elif tool_name == "accounting_get_payments":
-            return await _get_payments(arguments, client)
-        elif tool_name == "accounting_get_batch_payments":
-            return await _get_batch_payments(arguments, client)
-        elif tool_name == "accounting_get_bank_statements":
-            return await _get_bank_statements(arguments, client)
-        elif tool_name == "accounting_get_bank_statement_lines":
-            return await _get_bank_statement_lines(arguments, client)
-        elif tool_name == "accounting_get_reconcile_models":
-            return await _get_reconcile_models(arguments, client)
-        elif tool_name == "accounting_get_chart_of_accounts":
-            return await _get_chart_of_accounts(arguments, client)
-        elif tool_name == "accounting_get_account_groups":
-            return await _get_account_groups(arguments, client)
-        elif tool_name == "accounting_get_journals":
-            return await _get_journals(arguments, client)
-        elif tool_name == "accounting_get_taxes":
-            return await _get_taxes(arguments, client)
-        elif tool_name == "accounting_get_fiscal_positions":
-            return await _get_fiscal_positions(arguments, client)
-        elif tool_name == "accounting_get_payment_terms":
-            return await _get_payment_terms(arguments, client)
-        elif tool_name == "accounting_get_analytic":
-            return await _get_analytic(arguments, client)
-        elif tool_name == "accounting_get_assets":
-            return await _get_assets(arguments, client)
-        elif tool_name == "accounting_get_deferred":
-            return await _get_deferred(arguments, client)
-        elif tool_name == "accounting_get_budgets":
-            return await _get_budgets(arguments, client)
-        elif tool_name == "accounting_get_currencies":
-            return await _get_currencies(arguments, client)
-        elif tool_name == "accounting_get_stats":
-            return await _get_stats(client)
         # ── WRITE tools ─────────────────────────────────────────────────────
-        elif tool_name == "accounting_create_invoice":
+        if tool_name == "accounting_create_invoice":
             return await _create_invoice(arguments, client)
         elif tool_name == "accounting_update_invoice":
             return await _update_invoice(arguments, client)
@@ -1089,6 +1083,80 @@ async def execute_finance_tool(tool_name: str, arguments: dict, client, **kwargs
         import traceback
         logger.error(f"❌ {tool_name} exception: {e}\n{traceback.format_exc()}")
         return {"error": str(e)}
+
+
+# Map read tool names to their handler functions (resolved lazily)
+_READ_TOOL_HANDLERS = {
+    "accounting_get_invoices": "_get_invoices",
+    "accounting_get_invoice_lines": "_get_invoice_lines",
+    "accounting_get_payments": "_get_payments",
+    "accounting_get_batch_payments": "_get_batch_payments",
+    "accounting_get_bank_statements": "_get_bank_statements",
+    "accounting_get_bank_statement_lines": "_get_bank_statement_lines",
+    "accounting_get_reconcile_models": "_get_reconcile_models",
+    "accounting_get_chart_of_accounts": "_get_chart_of_accounts",
+    "accounting_get_account_groups": "_get_account_groups",
+    "accounting_get_journals": "_get_journals",
+    "accounting_get_taxes": "_get_taxes",
+    "accounting_get_fiscal_positions": "_get_fiscal_positions",
+    "accounting_get_payment_terms": "_get_payment_terms",
+    "accounting_get_analytic": "_get_analytic",
+    "accounting_get_assets": "_get_assets",
+    "accounting_get_deferred": "_get_deferred",
+    "accounting_get_budgets": "_get_budgets",
+    "accounting_get_currencies": "_get_currencies",
+}
+
+
+async def _multi_finance_read(tool_name, args, clients):
+    """Run a read handler against all clients, merge dict results (summing 'total', extending lists)."""
+    import importlib, sys
+    handler_name = _READ_TOOL_HANDLERS.get(tool_name)
+    handler = globals().get(handler_name)
+    if not handler:
+        return {"error": f"Handler not found for {tool_name}"}
+
+    merged = {}
+    for c in clients:
+        try:
+            r = await handler(args, c)
+            if not merged:
+                merged = r
+            else:
+                # Merge: extend lists, sum numbers
+                for k, v in r.items():
+                    if isinstance(v, list):
+                        merged.setdefault(k, []).extend(v)
+                    elif isinstance(v, (int, float)) and k in ("total", "count", "returned"):
+                        merged[k] = merged.get(k, 0) + v
+                    # skip other scalars (keep first)
+        except Exception as e:
+            logger.warning(f"{tool_name} skipping client: {e}")
+
+    if not merged:
+        merged = {"error": "No data available from any Odoo connection"}
+    return merged
+
+
+async def _multi_finance_get_stats(clients):
+    """Aggregate accounting stats across all clients."""
+    merged = {"total_revenue": 0, "total_outstanding_receivables": 0,
+              "total_outstanding_payables": 0, "overdue_invoices_count": 0,
+              "overdue_invoices_amount": 0, "payments_this_month": 0,
+              "draft_documents_count": 0, "total_posted_invoices": 0,
+              "total_posted_bills": 0}
+    for c in clients:
+        try:
+            r = await _get_stats(c)
+            for k in merged:
+                merged[k] += r.get(k, 0)
+        except Exception as e:
+            logger.warning(f"accounting_get_stats skipping client: {e}")
+    # Round money fields
+    for k in ["total_revenue", "total_outstanding_receivables", "total_outstanding_payables",
+              "overdue_invoices_amount", "payments_this_month"]:
+        merged[k] = round(merged[k], 2)
+    return merged
 
 
 # ══════════════════════════════════════════════════════════════════════════════

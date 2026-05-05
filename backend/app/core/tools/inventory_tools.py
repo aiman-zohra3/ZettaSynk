@@ -304,6 +304,17 @@ _TYPE_LABELS = {'consu': 'Goods', 'service': 'Service', 'combo': 'Combo'}
 
 # ─── Executor ─────────────────────────────────────────────────────────────────
 
+def _get_all_clients_for_tools(primary_client):
+    """Return list of all active OdooClient instances."""
+    from app.services.multi_client import get_all_clients
+    clients = get_all_clients()
+    if clients:
+        return clients
+    if primary_client:
+        return [primary_client]
+    return []
+
+
 async def execute_inventory_tool(tool_name: str, arguments: dict, client, **kwargs) -> dict:
     """
     Execute any Inventory tool. Called by the central dispatcher.
@@ -311,27 +322,36 @@ async def execute_inventory_tool(tool_name: str, arguments: dict, client, **kwar
     """
     logger.info(f"▶ execute_inventory_tool: {tool_name} | args={json.dumps(arguments, default=str)}")
 
+    # Read tools use ALL clients for unified data
+    read_tools = {"inventory_get_stock_levels", "inventory_get_transfers", "inventory_get_warehouses",
+                  "inventory_get_stats", "inventory_get_products"}
+    if tool_name in read_tools:
+        all_clients = _get_all_clients_for_tools(client)
+        if not all_clients:
+            return {"error": "Odoo not connected"}
+        try:
+            if tool_name == "inventory_get_stock_levels":
+                return await _multi_inventory_get_stock_levels(arguments, all_clients)
+            elif tool_name == "inventory_get_transfers":
+                return await _multi_inventory_get_transfers(arguments, all_clients)
+            elif tool_name == "inventory_get_warehouses":
+                return await _multi_inventory_get_warehouses(all_clients)
+            elif tool_name == "inventory_get_stats":
+                return await _multi_inventory_get_stats(all_clients)
+            elif tool_name == "inventory_get_products":
+                return await _multi_inventory_get_products(arguments, all_clients)
+        except Exception as e:
+            import traceback
+            logger.error(f"❌ {tool_name} exception: {e}\n{traceback.format_exc()}")
+            return {"error": str(e)}
+
+    # Write tools use single client
     if not client:
         logger.error(f"❌ {tool_name}: Odoo client is None — not connected")
         return {"error": "Odoo not connected"}
 
     try:
-        if tool_name == "inventory_get_stock_levels":
-            return await _inventory_get_stock_levels(arguments, client)
-
-        elif tool_name == "inventory_get_transfers":
-            return await _inventory_get_transfers(arguments, client)
-
-        elif tool_name == "inventory_get_warehouses":
-            return await _inventory_get_warehouses(client)
-
-        elif tool_name == "inventory_get_stats":
-            return await _inventory_get_stats(client)
-
-        elif tool_name == "inventory_get_products":
-            return await _inventory_get_products(arguments, client)
-
-        elif tool_name == "inventory_create_transfer":
+        if tool_name == "inventory_create_transfer":
             return await _inventory_create_transfer(arguments, client)
 
         elif tool_name == "inventory_validate_transfer":
@@ -593,6 +613,75 @@ async def _inventory_get_products(args: dict, client) -> dict:
     result = [_format_product(p) for p in prods]
     logger.info(f"✅ products: {len(result)} of {total} total")
     return {"products": result, "total": total}
+
+
+# ─── Multi-client wrappers (aggregate across all Odoo connections) ────────────
+
+async def _multi_inventory_get_stock_levels(args, clients):
+    all_quants = []
+    total = 0
+    for client in clients:
+        try:
+            r = await _inventory_get_stock_levels(args, client)
+            all_quants.extend(r.get("quants", []))
+            total += r.get("total", 0)
+        except Exception as e:
+            logger.warning("stock_levels skipping client: %s", e)
+    return {"quants": all_quants, "total": total}
+
+
+async def _multi_inventory_get_transfers(args, clients):
+    all_transfers = []
+    total = 0
+    for client in clients:
+        try:
+            r = await _inventory_get_transfers(args, client)
+            all_transfers.extend(r.get("transfers", []))
+            total += r.get("total", 0)
+        except Exception as e:
+            logger.warning("transfers skipping client: %s", e)
+    return {"transfers": all_transfers, "total": total, "type": args.get("type", "all")}
+
+
+async def _multi_inventory_get_warehouses(clients):
+    all_warehouses = []
+    all_locations = []
+    for client in clients:
+        try:
+            r = await _inventory_get_warehouses(client)
+            all_warehouses.extend(r.get("warehouses", []))
+            all_locations.extend(r.get("locations", []))
+        except Exception as e:
+            logger.warning("warehouses skipping client: %s", e)
+    return {"warehouses": all_warehouses, "locations": all_locations}
+
+
+async def _multi_inventory_get_stats(clients):
+    merged = {"total_products": 0, "total_receipts": 0, "pending_receipts": 0,
+              "total_deliveries": 0, "pending_deliveries": 0, "total_warehouses": 0,
+              "total_stock_value": 0}
+    for client in clients:
+        try:
+            r = await _inventory_get_stats(client)
+            for k in merged:
+                merged[k] += r.get(k, 0)
+        except Exception as e:
+            logger.warning("stats skipping client: %s", e)
+    merged["total_stock_value"] = round(merged["total_stock_value"], 2)
+    return merged
+
+
+async def _multi_inventory_get_products(args, clients):
+    all_products = []
+    total = 0
+    for client in clients:
+        try:
+            r = await _inventory_get_products(args, client)
+            all_products.extend(r.get("products", []))
+            total += r.get("total", 0)
+        except Exception as e:
+            logger.warning("products skipping client: %s", e)
+    return {"products": all_products, "total": total}
 
 
 async def _inventory_create_transfer(args: dict, client) -> dict:

@@ -142,11 +142,51 @@ class LeadCreateRequest(BaseModel):
 
 
 def _get_client():
-    """Helper to get validated Odoo client"""
+    """Helper to get a single validated Odoo client (for write operations)."""
     odoo_service = get_odoo_service()
-    if not odoo_service or not odoo_service.client:
-        raise HTTPException(status_code=503, detail="Odoo service not available")
-    return odoo_service.client
+    if odoo_service and odoo_service.client:
+        return odoo_service.client
+    try:
+        from app.services.odoo_connections import get_active_clients
+        clients = get_active_clients()
+        if clients:
+            if odoo_service:
+                odoo_service.client = clients[0]
+            return clients[0]
+    except Exception:
+        pass
+    raise HTTPException(status_code=503, detail="No Odoo connection available. Add one via Admin → Connectors.")
+
+
+def _get_all_clients():
+    """Return list of (client, source_label) tuples for ALL active Odoo connections.
+    Used by read endpoints to produce unified/aggregated data across all accounts."""
+    results = []
+    try:
+        from app.services.odoo_connections import get_active_clients, list_connections, _pool
+        rows = list_connections()
+        # Build id→name map
+        id_name = {r["id"]: (r.get("name") or r.get("url") or f"Odoo {i+1}")
+                   for i, r in enumerate(rows) if r.get("is_active")}
+        clients = get_active_clients()  # refreshes pool
+        # Re-import pool after refresh
+        from app.services.odoo_connections import _pool as pool
+        for conn_id, client in pool.items():
+            label = id_name.get(conn_id) or f"Connection {conn_id[:8]}"
+            results.append((client, label))
+    except Exception as e:
+        logger.warning("Could not load connection pool: %s", e)
+
+    if not results:
+        # Fall back to env-configured service
+        odoo_service = get_odoo_service()
+        if odoo_service and odoo_service.client:
+            results.append((odoo_service.client, "Default"))
+
+    if not results:
+        raise HTTPException(status_code=503, detail="No Odoo connection available. Add one via Admin → Connectors.")
+
+    return results
 
 
 @router.get("/contacts")
@@ -156,9 +196,9 @@ def get_contacts(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200)
 ):
-    """Get CRM contacts from Odoo res.partner"""
+    """Get CRM contacts from Odoo res.partner — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
         domain = []
         if search:
             domain.append('|')
@@ -167,19 +207,29 @@ def get_contacts(
         if is_company is not None:
             domain.append(('is_company', '=', is_company))
 
-        contacts = client.search_read(
-            model_name='res.partner',
-            domain=domain,
-            fields=CONTACT_FIELDS,
-            offset=offset,
-            limit=limit,
-            order='name ASC'
-        )
-        total_count = client.search_count(model_name='res.partner', domain=domain)
+        all_contacts = []
+        total_count = 0
+        for client, source in all_clients:
+            try:
+                contacts = client.search_read(
+                    model_name='res.partner',
+                    domain=domain,
+                    fields=CONTACT_FIELDS,
+                    offset=offset,
+                    limit=limit,
+                    order='name ASC'
+                )
+                count = client.search_count(model_name='res.partner', domain=domain)
+                for c in contacts:
+                    c['_source'] = source
+                all_contacts.extend(contacts)
+                total_count += count
+            except Exception as e:
+                logger.warning("Contacts fetch failed for %s: %s", source, e)
 
         return {
             "success": True,
-            "data": contacts,
+            "data": all_contacts,
             "total": total_count,
             "offset": offset,
             "limit": limit
@@ -199,9 +249,9 @@ def get_leads(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200)
 ):
-    """Get CRM leads/opportunities from Odoo crm.lead"""
+    """Get CRM leads/opportunities — aggregated across all Odoo connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
         domain = []
         if search:
             domain.append('|')
@@ -209,24 +259,39 @@ def get_leads(
             domain.append(('name', 'ilike', search))
             domain.append(('contact_name', 'ilike', search))
             domain.append(('partner_name', 'ilike', search))
-        if stage_id is not None:
-            domain.append(('stage_id', '=', stage_id))
         if lead_type:
             domain.append(('type', '=', lead_type))
 
-        leads = client.search_read(
-            model_name='crm.lead',
-            domain=domain,
-            fields=LEAD_FIELDS,
-            offset=offset,
-            limit=limit,
-            order='create_date DESC'
-        )
-        total_count = client.search_count(model_name='crm.lead', domain=domain)
+        all_leads = []
+        total_count = 0
+        for client, source in all_clients:
+            try:
+                # stage_id filter is per-client so only apply when no cross-client stage filter
+                client_domain = list(domain)
+                if stage_id is not None:
+                    client_domain.append(('stage_id', '=', stage_id))
+                leads = client.search_read(
+                    model_name='crm.lead',
+                    domain=client_domain,
+                    fields=LEAD_FIELDS,
+                    offset=offset,
+                    limit=limit,
+                    order='create_date DESC'
+                )
+                count = client.search_count(model_name='crm.lead', domain=client_domain)
+                for lead in leads:
+                    lead['_source'] = source
+                all_leads.extend(leads)
+                total_count += count
+            except Exception as e:
+                logger.warning("Leads fetch failed for %s: %s", source, e)
+
+        # Sort merged results by create_date descending
+        all_leads.sort(key=lambda x: x.get('create_date') or '', reverse=True)
 
         return {
             "success": True,
-            "data": leads,
+            "data": all_leads,
             "total": total_count,
             "offset": offset,
             "limit": limit
@@ -240,52 +305,61 @@ def get_leads(
 
 @router.get("/stages")
 def get_stages():
-    """Get CRM pipeline stages from Odoo crm.stage with lead counts"""
+    """Get CRM pipeline stages — merged by name across all Odoo connections."""
     try:
-        client = _get_client()
-        stages = client.search_read(
-            model_name='crm.stage',
-            domain=[],
-            fields=STAGE_FIELDS,
-            order='sequence ASC'
-        )
+        all_clients = _get_all_clients()
+        # Merge stages by name; accumulate lead_count and revenue
+        merged: Dict[str, Dict] = {}  # name -> stage dict
 
-        # Count leads per stage (fast operation)
-        for stage in stages:
-            stage['lead_count'] = client.search_count(
-                model_name='crm.lead',
-                domain=[('stage_id', '=', stage['id'])]
-            )
-            # Get revenue - only fetch for stages with manageable count
-            if stage['lead_count'] <= 100:
-                stage_leads = client.search_read(
-                    model_name='crm.lead',
-                    domain=[('stage_id', '=', stage['id'])],
-                    fields=['expected_revenue'],
-                    limit=100
+        for client, source in all_clients:
+            try:
+                stages = client.search_read(
+                    model_name='crm.stage',
+                    domain=[],
+                    fields=STAGE_FIELDS,
+                    order='sequence ASC'
                 )
-                stage['total_revenue'] = sum(
-                    l.get('expected_revenue', 0) or 0 for l in stage_leads
-                )
-            else:
-                # For large stages, sample first 100 and extrapolate
-                sample_leads = client.search_read(
-                    model_name='crm.lead',
-                    domain=[('stage_id', '=', stage['id'])],
-                    fields=['expected_revenue'],
-                    limit=100
-                )
-                sample_revenue = sum(
-                    l.get('expected_revenue', 0) or 0 for l in sample_leads
-                )
-                if sample_leads:
-                    stage['total_revenue'] = sample_revenue * (stage['lead_count'] / len(sample_leads))
-                else:
-                    stage['total_revenue'] = 0
+                for stage in stages:
+                    key = stage['name'].strip().lower()
+                    if key not in merged:
+                        merged[key] = {
+                            'id': stage['id'],
+                            'name': stage['name'],
+                            'sequence': stage.get('sequence', 0),
+                            'lead_count': 0,
+                            'total_revenue': 0,
+                        }
+                    # Count + revenue for this stage in this client
+                    count = client.search_count(
+                        model_name='crm.lead',
+                        domain=[('stage_id', '=', stage['id'])]
+                    )
+                    merged[key]['lead_count'] += count
+                    if count <= 100:
+                        stage_leads = client.search_read(
+                            model_name='crm.lead',
+                            domain=[('stage_id', '=', stage['id'])],
+                            fields=['expected_revenue'],
+                            limit=100
+                        )
+                        rev = sum(l.get('expected_revenue', 0) or 0 for l in stage_leads)
+                    else:
+                        sample = client.search_read(
+                            model_name='crm.lead',
+                            domain=[('stage_id', '=', stage['id'])],
+                            fields=['expected_revenue'],
+                            limit=100
+                        )
+                        sample_rev = sum(l.get('expected_revenue', 0) or 0 for l in sample)
+                        rev = sample_rev * (count / len(sample)) if sample else 0
+                    merged[key]['total_revenue'] += rev
+            except Exception as e:
+                logger.warning("Stages fetch failed for %s: %s", source, e)
 
+        result = sorted(merged.values(), key=lambda s: s.get('sequence', 0))
         return {
             "success": True,
-            "data": stages
+            "data": result
         }
     except HTTPException:
         raise
@@ -298,15 +372,9 @@ def get_stages():
 def get_pipeline(
     limit_per_stage: int = Query(20, ge=1, le=100, description="Max leads per stage column")
 ):
-    """Get leads grouped by stage for Kanban/pipeline view"""
+    """Get leads grouped by stage for Kanban/pipeline view — unified across all accounts."""
     try:
-        client = _get_client()
-        stages = client.search_read(
-            model_name='crm.stage',
-            domain=[],
-            fields=STAGE_FIELDS,
-            order='sequence ASC'
-        )
+        all_clients = _get_all_clients()
 
         pipeline_fields = [
             'name', 'contact_name', 'partner_name', 'email_from',
@@ -314,31 +382,50 @@ def get_pipeline(
             'user_id', 'create_date'
         ]
 
-        columns = []
-        for stage in stages:
-            stage_leads = client.search_read(
-                model_name='crm.lead',
-                domain=[('stage_id', '=', stage['id'])],
-                fields=pipeline_fields,
-                limit=limit_per_stage,
-                order='create_date DESC'
-            )
-            stage_count = client.search_count(
-                model_name='crm.lead',
-                domain=[('stage_id', '=', stage['id'])]
-            )
-            # Calculate total revenue for the stage from fetched leads
-            stage_revenue = sum(l.get('expected_revenue', 0) or 0 for l in stage_leads)
+        # Merge columns by stage name
+        columns_map: Dict[str, Dict] = {}  # stage_name_lower -> column
 
-            columns.append({
-                'id': stage['id'],
-                'name': stage['name'],
-                'sequence': stage.get('sequence', 0),
-                'lead_count': stage_count,
-                'total_revenue': stage_revenue,
-                'leads': stage_leads
-            })
+        for client, source in all_clients:
+            try:
+                stages = client.search_read(
+                    model_name='crm.stage',
+                    domain=[],
+                    fields=STAGE_FIELDS,
+                    order='sequence ASC'
+                )
+                for stage in stages:
+                    key = stage['name'].strip().lower()
+                    stage_leads = client.search_read(
+                        model_name='crm.lead',
+                        domain=[('stage_id', '=', stage['id'])],
+                        fields=pipeline_fields,
+                        limit=limit_per_stage,
+                        order='create_date DESC'
+                    )
+                    stage_count = client.search_count(
+                        model_name='crm.lead',
+                        domain=[('stage_id', '=', stage['id'])]
+                    )
+                    stage_revenue = sum(l.get('expected_revenue', 0) or 0 for l in stage_leads)
+                    for lead in stage_leads:
+                        lead['_source'] = source
 
+                    if key not in columns_map:
+                        columns_map[key] = {
+                            'id': stage['id'],
+                            'name': stage['name'],
+                            'sequence': stage.get('sequence', 0),
+                            'lead_count': 0,
+                            'total_revenue': 0,
+                            'leads': []
+                        }
+                    columns_map[key]['lead_count'] += stage_count
+                    columns_map[key]['total_revenue'] += stage_revenue
+                    columns_map[key]['leads'].extend(stage_leads)
+            except Exception as e:
+                logger.warning("Pipeline fetch failed for %s: %s", source, e)
+
+        columns = sorted(columns_map.values(), key=lambda c: c.get('sequence', 0))
         return {
             "success": True,
             "data": columns
@@ -352,63 +439,66 @@ def get_pipeline(
 
 @router.get("/stats")
 def get_crm_stats():
-    """Get CRM statistics summary"""
+    """Get CRM statistics summary — aggregated across all Odoo connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
 
-        total_contacts = client.search_count(model_name='res.partner', domain=[])
-        total_leads = client.search_count(model_name='crm.lead', domain=[])
-
-        # Get stages
-        stages = client.search_read(
-            model_name='crm.stage',
-            domain=[],
-            fields=['name', 'sequence'],
-            order='sequence ASC'
-        )
-
-        pipeline = []
+        total_contacts = 0
+        total_leads = 0
         total_pipeline_value = 0
         won_value = 0
         won_count = 0
+        pipeline_map: Dict[str, Dict] = {}  # stage_name_lower -> merged stage data
 
-        for stage in stages:
-            count = client.search_count(
-                model_name='crm.lead',
-                domain=[('stage_id', '=', stage['id'])]
-            )
-            # Get revenue efficiently — sample for large stages
-            if count <= 100:
-                stage_leads = client.search_read(
-                    model_name='crm.lead',
-                    domain=[('stage_id', '=', stage['id'])],
-                    fields=['expected_revenue'],
-                    limit=100
+        for client, source in all_clients:
+            try:
+                total_contacts += client.search_count(model_name='res.partner', domain=[])
+                total_leads += client.search_count(model_name='crm.lead', domain=[])
+
+                stages = client.search_read(
+                    model_name='crm.stage',
+                    domain=[],
+                    fields=['name', 'sequence'],
+                    order='sequence ASC'
                 )
-                revenue = sum(l.get('expected_revenue', 0) or 0 for l in stage_leads)
-            else:
-                sample = client.search_read(
-                    model_name='crm.lead',
-                    domain=[('stage_id', '=', stage['id'])],
-                    fields=['expected_revenue'],
-                    limit=100
-                )
-                sample_rev = sum(l.get('expected_revenue', 0) or 0 for l in sample)
-                revenue = sample_rev * (count / len(sample)) if sample else 0
+                for stage in stages:
+                    key = stage['name'].strip().lower()
+                    count = client.search_count(
+                        model_name='crm.lead',
+                        domain=[('stage_id', '=', stage['id'])]
+                    )
+                    if count <= 100:
+                        stage_leads = client.search_read(
+                            model_name='crm.lead',
+                            domain=[('stage_id', '=', stage['id'])],
+                            fields=['expected_revenue'],
+                            limit=100
+                        )
+                        revenue = sum(l.get('expected_revenue', 0) or 0 for l in stage_leads)
+                    else:
+                        sample = client.search_read(
+                            model_name='crm.lead',
+                            domain=[('stage_id', '=', stage['id'])],
+                            fields=['expected_revenue'],
+                            limit=100
+                        )
+                        sample_rev = sum(l.get('expected_revenue', 0) or 0 for l in sample)
+                        revenue = sample_rev * (count / len(sample)) if sample else 0
 
-            total_pipeline_value += revenue
+                    total_pipeline_value += revenue
 
-            if stage['name'].lower() == 'won':
-                won_value = revenue
-                won_count = count
+                    if key not in pipeline_map:
+                        pipeline_map[key] = {'id': stage['id'], 'name': stage['name'], 'count': 0, 'revenue': 0}
+                    pipeline_map[key]['count'] += count
+                    pipeline_map[key]['revenue'] += revenue
 
-            pipeline.append({
-                'id': stage['id'],
-                'name': stage['name'],
-                'count': count,
-                'revenue': revenue
-            })
+                    if 'won' in key:
+                        won_value += revenue
+                        won_count += count
+            except Exception as e:
+                logger.warning("Stats fetch failed for %s: %s", source, e)
 
+        pipeline = sorted(pipeline_map.values(), key=lambda s: s.get('id', 0))
         conversion_rate = (won_count / total_leads * 100) if total_leads > 0 else 0
 
         return {

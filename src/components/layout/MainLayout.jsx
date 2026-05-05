@@ -27,6 +27,7 @@ import {
   Zap
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
+import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
@@ -34,7 +35,6 @@ import { ROLE_LABELS } from '@/lib/roles';
 
 const ALL_NAVIGATION = [
     { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main', permission: 'dashboard' },
-    { name: 'AI Assistant', href: '/ai-assistant', icon: MessageSquare, category: 'main', permission: 'ai_assistant' },
     { name: 'CRM', href: '/crm', icon: Building2, category: 'main', permission: 'crm' },
     { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main', permission: 'sales' },
     { name: 'Inventory', href: '/inventory', icon: Package, category: 'main', permission: 'inventory' },
@@ -114,7 +114,14 @@ export function MainLayout({ children }) {
         <div className="flex flex-col h-full">
           {/* Logo */}
           <div className="flex items-center justify-between h-16 px-6 border-b border-border">
-            <h1 className="text-xl font-bold text-card-foreground">ZettaSynk</h1>
+            <Image
+              src={theme === 'dark' ? '/logos/logo-dark.svg' : '/logos/logo-light.svg'}
+              alt="ZettaSynk"
+              width={200}
+              height={76}
+              priority
+              className="object-contain"
+            />
             <Button
               variant="ghost"
               size="icon"
@@ -127,6 +134,36 @@ export function MainLayout({ children }) {
 
           {/* Navigation */}
           <nav className="flex-1 px-4 py-6 space-y-6 overflow-y-auto">
+
+            {/* ── AI Assistant — prominent hero button ── */}
+            {can('ai_assistant') && (() => {
+              const isActive = pathname === '/ai-assistant' || pathname.startsWith('/ai-assistant/');
+              return (
+                <button
+                  onClick={() => { router.push('/ai-assistant'); setSidebarOpen(false); }}
+                  className={cn(
+                    'w-full flex items-center gap-3 px-4 py-1.5 rounded-xl font-semibold text-sm transition-all',
+                    isActive
+                      ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/30'
+                      : 'bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20'
+                  )}
+                >
+                  <span className={cn(
+                    'flex items-center justify-center w-8 h-8 rounded-lg shrink-0',
+                    isActive ? 'bg-primary-foreground/20' : 'bg-primary/15'
+                  )}>
+                    <MessageSquare className="h-4 w-4" />
+                  </span>
+                  <span>AI Assistant</span>
+                  {!isActive && (
+                    <span className="ml-auto text-[10px] font-bold bg-primary text-primary-foreground px-1.5 py-0.5 rounded-full">
+                      NEW
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
+
             {/* Main Navigation */}
             <div>
               <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
