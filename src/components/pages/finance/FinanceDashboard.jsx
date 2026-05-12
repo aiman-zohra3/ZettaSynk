@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   DollarSign, TrendingUp, CreditCard, Receipt, FileText,
   Search, Plus, Edit2, X, Loader2, RefreshCw, Eye,
@@ -15,6 +16,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, Legend
 } from 'recharts';
+import { useAccountingDashboard } from '@/lib/hooks';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -205,30 +207,16 @@ export default function FinanceDashboard() {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function OverviewTab({ showToast }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [recentInvoices, setRecentInvoices] = useState([]);
   const [recentPayments, setRecentPayments] = useState([]);
 
-  const fetchDashboard = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [dashRes, invRes, payRes] = await Promise.all([
-        fetch(`${API}/accounting/dashboard`).then(r => r.json()),
-        fetch(`${API}/accounting/invoices?limit=5&state=posted`).then(r => r.json()),
-        fetch(`${API}/accounting/payments?limit=5&state=posted`).then(r => r.json()),
-      ]);
-      if (dashRes.success) setData(dashRes.data);
-      if (invRes.success) setRecentInvoices(invRes.data || []);
-      if (payRes.success) setRecentPayments(payRes.data || []);
-    } catch (e) {
-      showToast('Failed to load dashboard', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [showToast]);
+  const { data: dashRes, isLoading: loading } = useAccountingDashboard();
+  const data = dashRes?.data || null;
 
-  useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
+  useEffect(() => {
+    fetch(`${API}/accounting/invoices?limit=5&state=posted`).then(r => r.json()).then(r => { if (r.success) setRecentInvoices(r.data || []); }).catch(() => {});
+    fetch(`${API}/accounting/payments?limit=5&state=posted`).then(r => r.json()).then(r => { if (r.success) setRecentPayments(r.data || []); }).catch(() => {});
+  }, []);
 
   if (loading) return <LoadingSpinner text="Loading accounting dashboard..." />;
   if (!data) return <p className="text-gray-500 text-center py-12">Unable to load dashboard data.</p>;

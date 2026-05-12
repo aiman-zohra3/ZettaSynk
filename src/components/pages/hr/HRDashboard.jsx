@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Users, UserCheck, Briefcase, Building2,
   Search, Plus, Edit2, Trash2, X, Check, Loader2,
@@ -9,6 +10,7 @@ import {
   GraduationCap, Heart, Globe, User, Star,
   ArrowLeft
 } from 'lucide-react';
+import { useHrStats } from '@/lib/hooks';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -97,17 +99,15 @@ const certLabels = { graduate: 'Graduate', bachelor: 'Bachelor', master: 'Master
 
 export default function HRDashboard() {
   const [activeTab, setActiveTab] = useState('employees');
-  const [stats, setStats] = useState(null);
   const [toast, setToast] = useState(null);
+  const queryClient = useQueryClient();
+
+  const { data: stats, isLoading: statsLoading, refetch: refetchStats } = useHrStats();
 
   const showToast = useCallback((msg, type = 'success') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
   }, []);
-
-  useEffect(() => {
-    fetch(`${API}/hr/stats`).then(r => r.json()).then(setStats).catch(() => {});
-  }, [activeTab]);
 
   const tabs = [
     { id: 'employees',   label: 'Employees',      icon: Users },

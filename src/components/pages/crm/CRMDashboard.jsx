@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Users, Target, DollarSign, TrendingUp, Search,
   ChevronLeft, ChevronRight, Building2, Mail, Phone,
@@ -11,6 +12,10 @@ import {
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import FollowUpsTab from './FollowUpsTab';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  useCrmStats, useCrmStages, useCrmLeads, useCrmContacts, useCrmPipeline,
+  useCrmLeadMutations, usePrefetchQueries
+} from '@/lib/hooks';
 
 const STAGE_COLORS = {
   'New': { bg: 'bg-blue-100', text: 'text-blue-700', border: 'border-blue-200', chart: '#3B82F6' },
@@ -65,30 +70,48 @@ function LoadingSpinner({ text = 'Loading...' }) {
 export default function CRMDashboard() {
   const [activeTab, setActiveTab] = useState('overview');
   const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+  const queryClient = useQueryClient();
 
-  // State
-  const [stats, setStats] = useState(null);
-  const [stages, setStages] = useState([]);
-  const [leads, setLeads] = useState([]);
-  const [contacts, setContacts] = useState([]);
-  const [loading, setLoading] = useState({ stats: true, stages: true, leads: true, contacts: true, pipeline: true });
-  const [error, setError] = useState({});
-
-  // Leads state
+  // Local state (must be before hooks that reference them)
   const [leadSearch, setLeadSearch] = useState('');
   const [leadStageFilter, setLeadStageFilter] = useState('');
   const [leadOffset, setLeadOffset] = useState(0);
-  const [leadTotal, setLeadTotal] = useState(0);
   const LEAD_LIMIT = 20;
-
-  // Contacts state
   const [contactSearch, setContactSearch] = useState('');
   const [contactOffset, setContactOffset] = useState(0);
-  const [contactTotal, setContactTotal] = useState(0);
   const CONTACT_LIMIT = 20;
 
-  // Pipeline state
-  const [pipelineColumns, setPipelineColumns] = useState([]);
+  // React Query hooks
+  const { data: statsData, isLoading: statsLoading, isError: statsError, refetch: refetchStats } = useCrmStats({ enabled: activeTab === 'overview' || activeTab === 'pipeline' });
+  const { data: stagesData, isLoading: stagesLoading, refetch: refetchStages } = useCrmStages({ enabled: true });
+  const { data: leadsData, isLoading: leadsLoading, refetch: refetchLeads } = useCrmLeads({ search: leadSearch, stage_id: leadStageFilter, offset: leadOffset, limit: LEAD_LIMIT }, { enabled: activeTab === 'leads' || activeTab === 'overview' });
+  const { data: contactsData, isLoading: contactsLoading, refetch: refetchContacts } = useCrmContacts({ search: contactSearch, offset: contactOffset, limit: CONTACT_LIMIT }, { enabled: activeTab === 'contacts' });
+  const { data: pipelineData, isLoading: pipelineLoading, refetch: refetchPipeline } = useCrmPipeline(30, { enabled: activeTab === 'pipeline' });
+  const { create: createLead, update: updateLead, remove: deleteLead, moveStage: moveLeadStage } = useCrmLeadMutations();
+
+  const stats = statsData?.data || null;
+  const stages = stagesData?.data || [];
+  const leads = leadsData?.data || [];
+  const contacts = contactsData?.data || [];
+  const leadTotal = leadsData?.total || 0;
+  const contactTotal = contactsData?.total || 0;
+  const pipelineColumns = pipelineData?.data || [];
+
+  const error = {
+    stats: statsError ? 'Failed to load stats' : null,
+    stages: stagesLoading ? null : null,
+    leads: leadsLoading ? null : null,
+    contacts: contactsLoading ? null : null,
+    pipeline: pipelineLoading ? null : null,
+  };
+
+  const loading = {
+    stats: statsLoading,
+    stages: stagesLoading,
+    leads: leadsLoading,
+    contacts: contactsLoading,
+    pipeline: pipelineLoading,
+  };
 
   // CRUD state
   const [editingLead, setEditingLead] = useState(null);
@@ -102,100 +125,21 @@ export default function CRMDashboard() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // Show toast notification
   const showToast = useCallback((type, message) => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const fetchData = useCallback(async (endpoint, params = {}) => {
-    const query = new URLSearchParams(params).toString();
-    const url = `${API_URL}/api/v1/crm/${endpoint}${query ? `?${query}` : ''}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Failed to fetch ${endpoint}: ${res.status} ${res.statusText}`);
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error || 'Unknown error');
-    return data;
-  }, [API_URL]);
-
-  // Fetch stats
-  const fetchStats = useCallback(async () => {
-    setLoading(prev => ({ ...prev, stats: true }));
-    try {
-      const data = await fetchData('stats');
-      setStats(data.data);
-      setError(prev => ({ ...prev, stats: null }));
-    } catch (e) {
-      setError(prev => ({ ...prev, stats: e.message }));
-    } finally {
-      setLoading(prev => ({ ...prev, stats: false }));
-    }
-  }, [fetchData]);
-
-  // Fetch stages
-  const fetchStages = useCallback(async () => {
-    setLoading(prev => ({ ...prev, stages: true }));
-    try {
-      const data = await fetchData('stages');
-      setStages(data.data);
-      setError(prev => ({ ...prev, stages: null }));
-    } catch (e) {
-      setError(prev => ({ ...prev, stages: e.message }));
-    } finally {
-      setLoading(prev => ({ ...prev, stages: false }));
-    }
-  }, [fetchData]);
-
-  // Fetch leads
-  const fetchLeads = useCallback(async () => {
-    setLoading(prev => ({ ...prev, leads: true }));
-    try {
-      const params = { offset: leadOffset, limit: LEAD_LIMIT };
-      if (leadSearch) params.search = leadSearch;
-      if (leadStageFilter) params.stage_id = leadStageFilter;
-      const data = await fetchData('leads', params);
-      setLeads(data.data);
-      setLeadTotal(data.total);
-      setError(prev => ({ ...prev, leads: null }));
-    } catch (e) {
-      setError(prev => ({ ...prev, leads: e.message }));
-    } finally {
-      setLoading(prev => ({ ...prev, leads: false }));
-    }
-  }, [fetchData, leadSearch, leadStageFilter, leadOffset]);
-
-  // Fetch contacts
-  const fetchContacts = useCallback(async () => {
-    setLoading(prev => ({ ...prev, contacts: true }));
-    try {
-      const params = { offset: contactOffset, limit: CONTACT_LIMIT };
-      if (contactSearch) params.search = contactSearch;
-      const data = await fetchData('contacts', params);
-      setContacts(data.data);
-      setContactTotal(data.total);
-      setError(prev => ({ ...prev, contacts: null }));
-    } catch (e) {
-      setError(prev => ({ ...prev, contacts: e.message }));
-    } finally {
-      setLoading(prev => ({ ...prev, contacts: false }));
-    }
-  }, [fetchData, contactSearch, contactOffset]);
-
-  // Fetch pipeline
-  const fetchPipeline = useCallback(async () => {
-    setLoading(prev => ({ ...prev, pipeline: true }));
-    try {
-      const data = await fetchData('pipeline', { limit_per_stage: 30 });
-      setPipelineColumns(data.data);
-      setError(prev => ({ ...prev, pipeline: null }));
-    } catch (e) {
-      setError(prev => ({ ...prev, pipeline: e.message }));
-    } finally {
-      setLoading(prev => ({ ...prev, pipeline: false }));
-    }
-    }, [fetchData]);
+  // Reset pagination on search/filter change
+  const handleLeadSearchChange = (val) => { setLeadSearch(val); setLeadOffset(0); };
+  const handleLeadStageChange = (val) => { setLeadStageFilter(val); setLeadOffset(0); };
+  const handleContactSearchChange = (val) => { setContactSearch(val); setContactOffset(0); };
 
   // CRUD Operations
+  const invalidateCrm = () => {
+    queryClient.invalidateQueries({ queryKey: ['crm'] });
+  };
+
   const handleUpdateLead = async () => {
     if (!editingLead) return;
     setSaving(true);
@@ -212,18 +156,11 @@ export default function CRMDashboard() {
           }
         }
       });
-      const res = await fetch(`${API_URL}/api/v1/crm/leads/${editingLead.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const data = await res.json();
+      const data = await updateLead.mutateAsync({ id: editingLead.id, ...body });
       if (data.success) {
         showToast('success', `Lead "${editingLead.name}" updated & synced with Odoo ✓`);
         setEditingLead(null);
-        fetchLeads();
-        fetchStats();
-        if (activeTab === 'pipeline') fetchPipeline();
+        invalidateCrm();
       } else {
         showToast('error', data.error || 'Failed to update lead');
       }
@@ -238,14 +175,11 @@ export default function CRMDashboard() {
     if (!deletingLead) return;
     setSaving(true);
     try {
-      const res = await fetch(`${API_URL}/api/v1/crm/leads/${deletingLead.id}`, { method: 'DELETE' });
-      const data = await res.json();
+      const data = await deleteLead.mutateAsync(deletingLead.id);
       if (data.success) {
         showToast('success', `Lead "${deletingLead.name}" deleted from Odoo ✓`);
         setDeletingLead(null);
-        fetchLeads();
-        fetchStats();
-        if (activeTab === 'pipeline') fetchPipeline();
+        invalidateCrm();
       } else {
         showToast('error', data.error || 'Failed to delete lead');
       }
@@ -273,19 +207,12 @@ export default function CRMDashboard() {
           }
         }
       });
-      const res = await fetch(`${API_URL}/api/v1/crm/leads`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const data = await res.json();
+      const data = await createLead.mutateAsync(body);
       if (data.success) {
         showToast('success', `Lead "${createForm.name}" created in Odoo ✓`);
         setCreatingLead(false);
         setCreateForm({ name: '', contact_name: '', partner_name: '', email_from: '', phone: '', expected_revenue: '', probability: '', description: '' });
-        fetchLeads();
-        fetchStats();
-        if (activeTab === 'pipeline') fetchPipeline();
+        invalidateCrm();
       } else {
         showToast('error', data.error || 'Failed to create lead');
       }
@@ -310,19 +237,9 @@ export default function CRMDashboard() {
 
     // 1. Try to update Odoo (may fail if Odoo is down — that's OK)
     try {
-      const res = await fetch(`${API_URL}/api/v1/crm/leads/${leadId}/stage?stage_id=${stageId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(8000),
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast('success', data.message || `Lead moved to ${stageName}`);
-        fetchPipeline();
-        fetchStats();
-      } else {
-        showToast('error', data.detail || data.error || 'Failed to move lead in Odoo');
-      }
+      await moveLeadStage.mutateAsync({ id: leadId, stageId });
+      showToast('success', `Lead moved to ${stageName}`);
+      invalidateCrm();
     } catch (err) {
       showToast('error', `Odoo unavailable — stage move skipped (${err.message})`);
     }
@@ -365,44 +282,6 @@ export default function CRMDashboard() {
     });
   };
 
-  // Initial load
-  useEffect(() => {
-    fetchStats();
-    fetchStages();
-  }, [fetchStats, fetchStages]);
-
-  // Fetch leads when tab or filters change
-  useEffect(() => {
-    if (activeTab === 'leads' || activeTab === 'overview') {
-      fetchLeads();
-    }
-  }, [activeTab, fetchLeads]);
-
-  // Fetch contacts when tab changes
-  useEffect(() => {
-    if (activeTab === 'contacts') {
-      fetchContacts();
-    }
-  }, [activeTab, fetchContacts]);
-
-  // Fetch pipeline when tab changes
-  useEffect(() => {
-    if (activeTab === 'pipeline') {
-      fetchPipeline();
-    }
-  }, [activeTab, fetchPipeline]);
-
-  // Fetch followups when tab changes
-  useEffect(() => {
-    if (activeTab === 'followups') {
-      // FollowUpsTab handles its own data fetching
-    }
-  }, [activeTab]);
-
-  // Reset pagination on search/filter change
-  useEffect(() => { setLeadOffset(0); }, [leadSearch, leadStageFilter]);
-  useEffect(() => { setContactOffset(0); }, [contactSearch]);
-
   const formatCurrency = (val) => {
     if (val >= 1000000) return `$${(val / 1000000).toFixed(1)}M`;
     if (val >= 1000) return `$${(val / 1000).toFixed(1)}K`;
@@ -441,7 +320,7 @@ export default function CRMDashboard() {
             New Lead
           </button>
           <button
-            onClick={() => { fetchStats(); fetchStages(); if (activeTab === 'leads') fetchLeads(); if (activeTab === 'contacts') fetchContacts(); if (activeTab === 'pipeline') fetchPipeline(); }}
+            onClick={() => { refetchStats(); refetchStages(); refetchLeads(); refetchContacts(); refetchPipeline(); }}
             className="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors text-sm"
           >
             <RefreshCw className="w-4 h-4" />
@@ -731,7 +610,7 @@ export default function CRMDashboard() {
                 type="text"
                 placeholder="Search leads by name, contact, or company..."
                 value={leadSearch}
-                onChange={e => setLeadSearch(e.target.value)}
+                onChange={e => handleLeadSearchChange(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               />
             </div>
@@ -739,7 +618,7 @@ export default function CRMDashboard() {
               <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <select
                 value={leadStageFilter}
-                onChange={e => setLeadStageFilter(e.target.value)}
+                onChange={e => handleLeadStageChange(e.target.value)}
                 className="pl-10 pr-8 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none cursor-pointer"
               >
                 <option value="">All Stages</option>
@@ -872,7 +751,7 @@ export default function CRMDashboard() {
               type="text"
               placeholder="Search contacts by name or email..."
               value={contactSearch}
-              onChange={e => setContactSearch(e.target.value)}
+              onChange={e => handleContactSearchChange(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
           </div>

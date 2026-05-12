@@ -1,6 +1,7 @@
 "use client"
 
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useState } from "react"
+import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ForecastKPIs } from "@/components/pages/forecasting/ForecastKPIs"
 import { CategoryPerformance } from "@/components/pages/forecasting/CategoryPerformance"
@@ -78,36 +79,22 @@ const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'
 
 export function ForecastingDashboard() {
   const [period, setPeriod] = useState("30")
-  const [dashboardData, setDashboardData] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
 
-  const fetchDashboard = useCallback(async (days = 30) => {
-    setLoading(true)
-    setError(null)
-    try {
-      const response = await fetch(`${API_URL}/api/v1/forecasting/dashboard?days=${days}`)
+  const { data: dashboardData, isLoading: loading, isError, error, refetch } = useQuery({
+    queryKey: ['forecasting-dashboard', period],
+    queryFn: async () => {
+      const response = await fetch(`${API_URL}/api/v1/forecasting/dashboard?days=${period}`)
       if (!response.ok) throw new Error(`Server error: ${response.status}`)
       const data = await response.json()
-      if (data.success) {
-        setDashboardData(data)
-      } else {
-        throw new Error(data.detail || "API returned an error")
-      }
-    } catch (err) {
-      console.error("Failed to fetch dashboard:", err)
-      setError(err.message || "Unable to load forecasting data. Please ensure the backend is running.")
-      setDashboardData(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+      if (data.success) return data
+      throw new Error(data.detail || "API returned an error")
+    },
+    staleTime: 60_000,
+    gcTime: 10 * 60_000,
+    refetchOnWindowFocus: true,
+  });
 
-  useEffect(() => {
-    fetchDashboard(parseInt(period))
-  }, [period, fetchDashboard])
-
-  const handleRefresh = () => fetchDashboard(parseInt(period))
+  const handleRefresh = () => refetch()
 
   // Calculate KPIs from real API data only
   const calculateKPIs = (data) => {
@@ -127,6 +114,7 @@ export function ForecastingDashboard() {
   }
 
   const kpis = dashboardData ? calculateKPIs(dashboardData) : null
+  const displayError = isError ? (error?.message || "Unable to load forecasting data. Please ensure the backend is running.") : null;
   const categories = dashboardData?.categories || []
   const insights = dashboardData?.insights || []
 
@@ -158,9 +146,9 @@ export function ForecastingDashboard() {
       </div>
 
       {/* Error banner */}
-      {error && !loading && (
+      {displayError && !loading && (
         <div className="flex items-center gap-3 px-4 py-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-sm">
-          <span className="font-medium">⚠ Failed to load data:</span> {error}
+          <span className="font-medium">⚠ Failed to load data:</span> {displayError}
           <button onClick={handleRefresh} className="ml-auto underline hover:no-underline text-xs">Retry</button>
         </div>
       )}

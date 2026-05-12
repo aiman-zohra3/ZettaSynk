@@ -34,6 +34,7 @@ from typing import Optional, List, Any, Dict
 import logging
 
 from app.services.odoo_service import get_odoo_service
+from app.services.cache import get_cache, set_cache, invalidate_module
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -438,6 +439,11 @@ def get_dashboard():
     """
     Accounting KPI dashboard — aggregated across all Odoo connections.
     """
+    cache_key = "zettasynk:accounting:dashboard"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
         today = date.today().isoformat()
@@ -501,7 +507,7 @@ def get_dashboard():
             except Exception as e:
                 logger.warning("Dashboard skipping client: %s", e)
 
-        return {
+        result = {
             "success": True,
             "data": {
                 "total_revenue": total_revenue,
@@ -516,6 +522,8 @@ def get_dashboard():
                 "bank_journals": bank_journals,
             }
         }
+        set_cache(cache_key, result, ttl=600)
+        return result
     except HTTPException:
         raise
     except Exception as e:

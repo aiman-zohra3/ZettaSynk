@@ -5,6 +5,7 @@ from typing import Optional, List, Any
 import logging
 
 from app.services.odoo_service import get_odoo_service
+from app.services.cache import get_cache, set_cache, invalidate_module
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -616,6 +617,11 @@ def get_work_locations():
 @router.get("/stats")
 def get_hr_stats():
     """Get HR dashboard stats — aggregated across all connections."""
+    cache_key = "zettasynk:hr:stats"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
 
@@ -669,7 +675,7 @@ def get_hr_stats():
             except Exception as e:
                 logger.warning("HR stats skipping client: %s", e)
 
-        return {
+        result = {
             "total_employees": total_active,
             "archived_employees": total_archived,
             "total_departments": total_depts,
@@ -682,6 +688,8 @@ def get_hr_stats():
             "education_breakdown": edu_counts,
             "skill_type_breakdown": skill_type_breakdown,
         }
+        set_cache(cache_key, result, ttl=600)
+        return result
     except HTTPException:
         raise
     except Exception as e:

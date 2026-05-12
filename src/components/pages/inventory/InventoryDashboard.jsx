@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Package, Truck, ArrowDownToLine, ArrowUpFromLine,
   Search, Plus, Edit2, Trash2, X, Check, Loader2,
@@ -9,6 +10,7 @@ import {
   FileText, Warehouse, MapPin, Calendar, Clock,
   CheckCircle, XCircle, Play, Ban, ImageIcon
 } from 'lucide-react';
+import { useInventoryStats } from '@/lib/hooks';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -123,9 +125,11 @@ const m2oId = (v) => (Array.isArray(v) ? v[0] : v);
 
 export default function InventoryDashboard() {
   const [activeTab, setActiveTab] = useState('receipts');
-  const [stats, setStats] = useState(null);
   const [workflowAlerts, setWorkflowAlerts] = useState([]);
   const [toast, setToast] = useState(null);
+  const queryClient = useQueryClient();
+
+  const { data: stats, isLoading: statsLoading, refetch: refetchStats } = useInventoryStats();
 
   const showToast = useCallback((msg, type = 'success') => {
     setToast({ msg, type });
@@ -141,10 +145,6 @@ export default function InventoryDashboard() {
       /* non-fatal */
     }
   }, []);
-
-  useEffect(() => {
-    fetch(`${API}/inventory/stats`).then(r => r.json()).then(setStats).catch(() => {});
-  }, [activeTab]);
 
   useEffect(() => {
     fetchWorkflowAlerts();

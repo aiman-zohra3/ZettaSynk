@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, Cell, Legend
@@ -14,9 +15,7 @@ import {
   ShoppingCart, RefreshCw, MessageSquare, UserCheck, Target,
   Activity
 } from 'lucide-react';
-
-const API = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
-const BASE = `${API}/api/v1`;
+import { useDashboardStats } from '@/lib/hooks';
 
 const CHART_COLORS = ['#8884d8', '#82ca9d', '#ffc658', '#ff7300', '#0088fe', '#a4de6c'];
 
@@ -103,44 +102,24 @@ const quickActions = [
 
 export function ExecutiveDashboard() {
   const router = useRouter();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [errors, setErrors] = useState({});
+  const queryClient = useQueryClient();
+  const { data, isLoading, isError, refetch } = useDashboardStats();
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErrors({});
+  // Debug logging
+  if (typeof window !== 'undefined') {
+    console.log('Dashboard data:', { data, isLoading, isError });
+  }
 
-    const safe = async (key, url) => {
-      try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`${res.status}`);
-        return await res.json();
-      } catch (e) {
-        setErrors(prev => ({ ...prev, [key]: e.message }));
-        return null;
-      }
-    };
+  // Extract data from hook responses - handle both wrapped and unwrapped formats
+  const crmD = data?.crm?.data || data?.crm || null;
+  const salesD = data?.sales || null;
+  const invD = data?.inv || null;
+  const finD = data?.finance?.data || data?.finance || null;
+  const hrD = data?.hr || null;
 
-    const [crm, sales, inv, finance, hr] = await Promise.all([
-      safe('crm', `${BASE}/crm/stats`),
-      safe('sales', `${BASE}/sales/stats`),
-      safe('inv', `${BASE}/inventory/stats`),
-      safe('finance', `${BASE}/accounting/dashboard`),
-      safe('hr', `${BASE}/hr/stats`),
-    ]);
-
-    setData({ crm, sales, inv, finance: finance?.data, hr });
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const crmD = data?.crm?.data || data?.crm;
-  const salesD = data?.sales;
-  const invD = data?.inv;
-  const finD = data?.finance;
-  const hrD = data?.hr;
+  if (typeof window !== 'undefined') {
+    console.log('Extracted data:', { crmD, salesD, invD, finD, hrD });
+  }
 
   // ── Derived chart data ──────────────────────────────────────────────────────
   const pipelineChart = crmD?.pipeline?.map(s => ({
@@ -162,7 +141,7 @@ export function ExecutiveDashboard() {
     timestamp: lead.create_date || lead.date || new Date().toISOString(),
   })) || [];
 
-  const anyError = Object.keys(errors).length > 0;
+  const anyError = isError;
 
   return (
     <div className="space-y-6">
@@ -172,9 +151,9 @@ export function ExecutiveDashboard() {
           <h1 className="text-3xl font-bold tracking-tight">Executive Dashboard</h1>
           <p className="text-muted-foreground">Live overview of your business performance</p>
         </div>
-        <Button variant="outline" onClick={load} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
+        <Button variant="outline" onClick={() => { queryClient.clear(); refetch(); }} disabled={isLoading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
+          Clear Cache & Refresh
         </Button>
       </div>
 
@@ -183,15 +162,15 @@ export function ExecutiveDashboard() {
         <div className="flex items-start gap-2 text-sm text-yellow-700 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 px-4 py-3 rounded-lg">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>
-            Some modules could not be reached ({Object.keys(errors).join(', ')}).{' '}
-            <button onClick={load} className="underline font-medium">Retry</button>
+            Some modules could not be reached.{' '}
+            <button onClick={() => refetch()} className="underline font-medium">Retry</button>
           </span>
         </div>
       )}
 
       {/* ── KPI Cards ── */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {loading ? (
+        {isLoading ? (
           [...Array(4)].map((_, i) => <KPICardSkeleton key={i} />)
         ) : (
           <>
@@ -248,7 +227,7 @@ export function ExecutiveDashboard() {
             <CardDescription>Leads and revenue by stage</CardDescription>
           </CardHeader>
           <CardContent>
-            {loading ? <ChartSkeleton height={300} /> : pipelineChart.length === 0 ? (
+            {isLoading ? <ChartSkeleton height={300} /> : pipelineChart.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-8">No pipeline data</p>
             ) : (
               <ResponsiveContainer width="100%" height={300}>
@@ -282,7 +261,7 @@ export function ExecutiveDashboard() {
             <CardDescription>Frequently used features</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
-            {loading ? <QuickActionsSkeleton /> : (
+            {isLoading ? <QuickActionsSkeleton /> : (
               quickActions.map((action) => {
                 const Icon = action.icon;
                 return (
@@ -313,7 +292,7 @@ export function ExecutiveDashboard() {
             <CardDescription>Highest revenue products from Sales module</CardDescription>
           </CardHeader>
           <CardContent>
-            {loading ? <ChartSkeleton height={280} /> : topProducts.length === 0 ? (
+            {isLoading ? <ChartSkeleton height={280} /> : topProducts.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-8">No product data</p>
             ) : (
               <ResponsiveContainer width="100%" height={280}>
@@ -347,7 +326,7 @@ export function ExecutiveDashboard() {
             <CardDescription>Latest leads and pipeline changes</CardDescription>
           </CardHeader>
           <CardContent>
-            {loading ? <RowListSkeleton rows={5} /> : recentActivities.length === 0 ? (
+            {isLoading ? <RowListSkeleton rows={5} /> : recentActivities.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-8">No recent activities</p>
             ) : (
               <div className="space-y-4">
@@ -373,7 +352,7 @@ export function ExecutiveDashboard() {
 
       {/* ── Bottom stats row ── */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {loading ? (
+        {isLoading ? (
           [...Array(4)].map((_, i) => <KPICardSkeleton key={i} />)
         ) : (
           <>

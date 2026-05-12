@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ShoppingCart, Package, Tag, FileText, Search,
   Plus, Edit2, Trash2, X, Check, Loader2,
@@ -8,6 +9,10 @@ import {
   DollarSign, BarChart3, Users, AlertTriangle,
   Save, MoreHorizontal, Filter, ExternalLink, ImageIcon
 } from 'lucide-react';
+import {
+  useSalesStats, useSalesOrders, useSalesProducts, useSalesCustomers,
+  useSalesOrderMutations, useSalesProductMutations
+} from '@/lib/hooks';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -102,33 +107,15 @@ function ProductImage({ b64, size = 10, className = '' }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 export default function SalesDashboard() {
   const [activeTab, setActiveTab] = useState('orders');
-  const [stats, setStats] = useState(null);
-  const [statsLoading, setStatsLoading] = useState(true);
   const [toast, setToast] = useState(null);
+  const queryClient = useQueryClient();
+
+  const { data: stats, isLoading: statsLoading, refetch: refetchStats } = useSalesStats();
 
   const showToast = useCallback((type, message) => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 4000);
   }, []);
-
-  // Fetch stats
-  useEffect(() => {
-    fetchStats();
-  }, []);
-
-  async function fetchStats() {
-    setStatsLoading(true);
-    try {
-      const res = await fetch(`${API}/sales/stats`);
-      if (!res.ok) throw new Error('Failed to fetch stats');
-      const data = await res.json();
-      setStats(data);
-    } catch (e) {
-      console.error('Stats error:', e);
-    } finally {
-      setStatsLoading(false);
-    }
-  }
 
   const tabs = [
     { id: 'orders', label: 'Orders & Quotations', icon: ShoppingCart },
@@ -156,7 +143,7 @@ export default function SalesDashboard() {
           </p>
         </div>
         <button
-          onClick={() => { fetchStats(); }}
+          onClick={() => { refetchStats(); }}
           className="flex items-center gap-2 px-3 py-2 text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
         >
           <RefreshCw className="w-4 h-4" />
@@ -209,8 +196,8 @@ export default function SalesDashboard() {
       </div>
 
       {/* Tab Content */}
-      {activeTab === 'orders' && <OrdersTab showToast={showToast} onMutate={fetchStats} />}
-      {activeTab === 'products' && <ProductsTab showToast={showToast} onMutate={fetchStats} />}
+      {activeTab === 'orders' && <OrdersTab showToast={showToast} onMutate={refetchStats} />}
+      {activeTab === 'products' && <ProductsTab showToast={showToast} onMutate={refetchStats} />}
       {activeTab === 'pricelists' && <PricelistsTab showToast={showToast} />}
       {activeTab === 'billing' && <BillingTab showToast={showToast} />}
     </div>
@@ -222,12 +209,9 @@ export default function SalesDashboard() {
 //  TAB 1 — ORDERS & QUOTATIONS
 // ═══════════════════════════════════════════════════════════════════════════════
 function OrdersTab({ showToast, onMutate }) {
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('');
   const [offset, setOffset] = useState(0);
-  const [total, setTotal] = useState(0);
   const LIMIT = 20;
 
   // Detail view
@@ -237,31 +221,26 @@ function OrdersTab({ showToast, onMutate }) {
 
   // Create
   const [creating, setCreating] = useState(false);
-  const [customers, setCustomers] = useState([]);
-  const [products, setProducts] = useState([]);
   const [customerSearch, setCustomerSearch] = useState('');
   const [createForm, setCreateForm] = useState({ partner_id: null, lines: [], note: '' });
   const [newLine, setNewLine] = useState({ product_id: '', qty: 1, price: '' });
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => { fetchOrders(); }, [search, stateFilter, offset]);
+  // React Query hooks
+  const { data: ordersData, isLoading: loading, refetch: refetchOrders } = useSalesOrders({ search, state: stateFilter, offset, limit: LIMIT });
+  const { data: customersData } = useSalesCustomers(customerSearch, { enabled: creating });
+  const { data: productsData } = useSalesProducts({ sale_ok: true }, { enabled: creating, staleTime: 5 * 60_000 });
+  const { create: createOrder, update: updateOrder, remove: deleteOrder } = useSalesOrderMutations();
 
-  async function fetchOrders() {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ offset, limit: LIMIT });
-      if (search) params.set('search', search);
-      if (stateFilter) params.set('state', stateFilter);
-      const res = await fetch(`${API}/sales/orders?${params}`);
-      const data = await res.json();
-      setOrders(data.orders || []);
-      setTotal(data.total || 0);
-    } catch (e) {
-      showToast('error', 'Failed to load orders');
-    } finally {
-      setLoading(false);
-    }
-  }
+  const orders = ordersData?.orders || [];
+  const total = ordersData?.total || 0;
+  const customers = customersData?.customers || [];
+  const products = productsData?.products || [];
+
+  const invalidateSales = () => {
+    queryClient.invalidateQueries({ queryKey: ['sales'] });
+    onMutate?.();
+  };
 
   async function handleViewOrder(orderId) {
     setViewLoading(true);
@@ -280,35 +259,18 @@ function OrdersTab({ showToast, onMutate }) {
   async function handleDeleteOrder(orderId, name) {
     if (!confirm(`Delete order ${name}? This cannot be undone.`)) return;
     try {
-      const res = await fetch(`${API}/sales/orders/${orderId}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || 'Delete failed');
-      }
+      await deleteOrder.mutateAsync(orderId);
       showToast('success', `Order ${name} deleted`);
-      fetchOrders();
-      onMutate?.();
+      invalidateSales();
     } catch (e) {
       showToast('error', e.message);
     }
   }
 
   // Fetch customers + products for create form
-  async function openCreateForm() {
+  function openCreateForm() {
     setCreating(true);
     setCreateForm({ partner_id: null, lines: [], note: '' });
-    try {
-      const [custRes, prodRes] = await Promise.all([
-        fetch(`${API}/sales/customers?limit=100`),
-        fetch(`${API}/sales/products?sale_ok=true&limit=200`),
-      ]);
-      const custData = await custRes.json();
-      const prodData = await prodRes.json();
-      setCustomers(custData.customers || []);
-      setProducts(prodData.products || []);
-    } catch (e) {
-      showToast('error', 'Failed to load form data');
-    }
   }
 
   function addLineToForm() {
@@ -344,17 +306,10 @@ function OrdersTab({ showToast, onMutate }) {
         })),
         note: createForm.note || undefined,
       };
-      const res = await fetch(`${API}/sales/orders`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Create failed'); }
-      const data = await res.json();
+      const data = await createOrder.mutateAsync(body);
       showToast('success', `Quotation ${data.order?.name || data.order_id} created!`);
       setCreating(false);
-      fetchOrders();
-      onMutate?.();
+      invalidateSales();
     } catch (e) {
       showToast('error', e.message);
     } finally {
@@ -643,11 +598,8 @@ function OrdersTab({ showToast, onMutate }) {
 //  TAB 2 — PRODUCT MASTER
 // ═══════════════════════════════════════════════════════════════════════════════
 function ProductsTab({ showToast, onMutate }) {
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
-  const [total, setTotal] = useState(0);
   const LIMIT = 20;
 
   // Create
@@ -668,6 +620,18 @@ function ProductsTab({ showToast, onMutate }) {
   // File input refs
   const createFileRef = useRef(null);
   const editFileRef = useRef(null);
+
+  // React Query hooks
+  const { data: productsData, isLoading: prodLoading, refetch: refetchProducts } = useSalesProducts({ search, offset, limit: LIMIT });
+  const { create: createProduct, update: updateProduct, remove: removeProduct } = useSalesProductMutations();
+
+  const products = productsData?.products || [];
+  const total = productsData?.total || 0;
+
+  const invalidateSales = () => {
+    queryClient.invalidateQueries({ queryKey: ['sales'] });
+    onMutate?.();
+  };
 
   // Read a File object into base64 string (strip data:...;base64, prefix)
   function readFileAsBase64(file) {
@@ -693,24 +657,6 @@ function ProductsTab({ showToast, onMutate }) {
     setEditImageB64(b64);
   }
 
-  useEffect(() => { fetchProducts(); }, [search, offset]);
-
-  async function fetchProducts() {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ offset, limit: LIMIT });
-      if (search) params.set('search', search);
-      const res = await fetch(`${API}/sales/products?${params}`);
-      const data = await res.json();
-      setProducts(data.products || []);
-      setTotal(data.total || 0);
-    } catch (e) {
-      showToast('error', 'Failed to load products');
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function handleCreate() {
     if (!createForm.name) return showToast('error', 'Product name is required');
     setSaving(true);
@@ -721,18 +667,12 @@ function ProductsTab({ showToast, onMutate }) {
         standard_price: parseFloat(createForm.standard_price) || 0,
       };
       if (createImageB64) body.image_1920 = createImageB64;
-      const res = await fetch(`${API}/sales/products`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error((await res.json()).detail || 'Failed');
+      await createProduct.mutateAsync(body);
       showToast('success', `Product "${createForm.name}" created!`);
       setCreating(false);
       setCreateImageB64(null);
       setCreateForm({ name: '', list_price: '', standard_price: '', type: 'consu', default_code: '', barcode: '', description_sale: '', sale_ok: true, purchase_ok: true });
-      fetchProducts();
-      onMutate?.();
+      invalidateSales();
     } catch (e) {
       showToast('error', e.message);
     } finally { setSaving(false); }
@@ -756,11 +696,10 @@ function ProductsTab({ showToast, onMutate }) {
       const { _currentImage, ...fields } = editForm;
       const body = { ...fields, list_price: parseFloat(editForm.list_price) || 0, standard_price: parseFloat(editForm.standard_price) || 0 };
       if (editImageB64) body.image_1920 = editImageB64;
-      const res = await fetch(`${API}/sales/products/${editing}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!res.ok) throw new Error((await res.json()).detail || 'Failed');
+      await updateProduct.mutateAsync({ id: editing, ...body });
       showToast('success', 'Product updated');
       setEditing(null);
-      fetchProducts();
+      invalidateSales();
     } catch (e) {
       showToast('error', e.message);
     } finally { setSaving(false); }
@@ -769,11 +708,9 @@ function ProductsTab({ showToast, onMutate }) {
   async function handleArchive(id, name) {
     if (!confirm(`Archive product "${name}"?`)) return;
     try {
-      const res = await fetch(`${API}/sales/products/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Archive failed');
+      await removeProduct.mutateAsync(id);
       showToast('success', `Product "${name}" archived`);
-      fetchProducts();
-      onMutate?.();
+      invalidateSales();
     } catch (e) {
       showToast('error', e.message);
     }

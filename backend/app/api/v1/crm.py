@@ -5,6 +5,7 @@ from typing import Optional, Dict, Any, List
 import logging
 
 from app.services.odoo_service import get_odoo_service
+from app.services.cache import get_cache, set_cache, invalidate_module
 from app.workflows.engine import get_workflow_engine
 
 router = APIRouter()
@@ -197,6 +198,11 @@ def get_contacts(
     limit: int = Query(50, ge=1, le=200)
 ):
     """Get CRM contacts from Odoo res.partner — aggregated across all connections."""
+    cache_key = f"zettasynk:crm:contacts:{search}:{is_company}:{offset}:{limit}"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
         domain = []
@@ -227,13 +233,15 @@ def get_contacts(
             except Exception as e:
                 logger.warning("Contacts fetch failed for %s: %s", source, e)
 
-        return {
+        result = {
             "success": True,
             "data": all_contacts,
             "total": total_count,
             "offset": offset,
             "limit": limit
         }
+        set_cache(cache_key, result, ttl=300)
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -250,6 +258,11 @@ def get_leads(
     limit: int = Query(50, ge=1, le=200)
 ):
     """Get CRM leads/opportunities — aggregated across all Odoo connections."""
+    cache_key = f"zettasynk:crm:leads:{search}:{stage_id}:{lead_type}:{offset}:{limit}"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
         domain = []
@@ -266,7 +279,6 @@ def get_leads(
         total_count = 0
         for client, source in all_clients:
             try:
-                # stage_id filter is per-client so only apply when no cross-client stage filter
                 client_domain = list(domain)
                 if stage_id is not None:
                     client_domain.append(('stage_id', '=', stage_id))
@@ -286,16 +298,17 @@ def get_leads(
             except Exception as e:
                 logger.warning("Leads fetch failed for %s: %s", source, e)
 
-        # Sort merged results by create_date descending
         all_leads.sort(key=lambda x: x.get('create_date') or '', reverse=True)
 
-        return {
+        result = {
             "success": True,
             "data": all_leads,
             "total": total_count,
             "offset": offset,
             "limit": limit
         }
+        set_cache(cache_key, result, ttl=300)
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -306,10 +319,14 @@ def get_leads(
 @router.get("/stages")
 def get_stages():
     """Get CRM pipeline stages — merged by name across all Odoo connections."""
+    cache_key = "zettasynk:crm:stages"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
-        # Merge stages by name; accumulate lead_count and revenue
-        merged: Dict[str, Dict] = {}  # name -> stage dict
+        merged: Dict[str, Dict] = {}
 
         for client, source in all_clients:
             try:
@@ -329,7 +346,6 @@ def get_stages():
                             'lead_count': 0,
                             'total_revenue': 0,
                         }
-                    # Count + revenue for this stage in this client
                     count = client.search_count(
                         model_name='crm.lead',
                         domain=[('stage_id', '=', stage['id'])]
@@ -356,11 +372,12 @@ def get_stages():
             except Exception as e:
                 logger.warning("Stages fetch failed for %s: %s", source, e)
 
-        result = sorted(merged.values(), key=lambda s: s.get('sequence', 0))
-        return {
+        result = {
             "success": True,
-            "data": result
+            "data": sorted(merged.values(), key=lambda s: s.get('sequence', 0))
         }
+        set_cache(cache_key, result, ttl=600)
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -373,6 +390,11 @@ def get_pipeline(
     limit_per_stage: int = Query(20, ge=1, le=100, description="Max leads per stage column")
 ):
     """Get leads grouped by stage for Kanban/pipeline view — unified across all accounts."""
+    cache_key = f"zettasynk:crm:pipeline:{limit_per_stage}"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
 
@@ -382,8 +404,7 @@ def get_pipeline(
             'user_id', 'create_date'
         ]
 
-        # Merge columns by stage name
-        columns_map: Dict[str, Dict] = {}  # stage_name_lower -> column
+        columns_map: Dict[str, Dict] = {}
 
         for client, source in all_clients:
             try:
@@ -425,11 +446,12 @@ def get_pipeline(
             except Exception as e:
                 logger.warning("Pipeline fetch failed for %s: %s", source, e)
 
-        columns = sorted(columns_map.values(), key=lambda c: c.get('sequence', 0))
-        return {
+        result = {
             "success": True,
-            "data": columns
+            "data": sorted(columns_map.values(), key=lambda c: c.get('sequence', 0))
         }
+        set_cache(cache_key, result, ttl=60)
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -440,6 +462,11 @@ def get_pipeline(
 @router.get("/stats")
 def get_crm_stats():
     """Get CRM statistics summary — aggregated across all Odoo connections."""
+    cache_key = "zettasynk:crm:stats"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
 
@@ -448,7 +475,7 @@ def get_crm_stats():
         total_pipeline_value = 0
         won_value = 0
         won_count = 0
-        pipeline_map: Dict[str, Dict] = {}  # stage_name_lower -> merged stage data
+        pipeline_map: Dict[str, Dict] = {}
 
         for client, source in all_clients:
             try:
@@ -501,7 +528,7 @@ def get_crm_stats():
         pipeline = sorted(pipeline_map.values(), key=lambda s: s.get('id', 0))
         conversion_rate = (won_count / total_leads * 100) if total_leads > 0 else 0
 
-        return {
+        result = {
             "success": True,
             "data": {
                 "total_contacts": total_contacts,
@@ -513,6 +540,8 @@ def get_crm_stats():
                 "pipeline": pipeline
             }
         }
+        set_cache(cache_key, result, ttl=600)
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -570,6 +599,7 @@ def create_lead(request: LeadCreateRequest):
         if lead_row.get("id"):
             _emit_lead_created_workflow(lead_row)
 
+        invalidate_module("crm")
         return {
             "success": True,
             "data": lead_row,
@@ -629,6 +659,7 @@ def update_lead(lead_id: int, request: LeadUpdateRequest):
                 partner_name=row.get("partner_name"),
             )
 
+        invalidate_module("crm")
         return {
             "success": True,
             "data": row,
@@ -662,6 +693,7 @@ def delete_lead(lead_id: int):
         # Delete from Odoo
         client.unlink_record('crm.lead', [lead_id])
 
+        invalidate_module("crm")
         return {
             "success": True,
             "message": f"Lead '{lead_name}' (ID: {lead_id}) deleted successfully"
@@ -710,6 +742,7 @@ def move_lead_stage(lead_id: int, stage_id: int = Query(..., description="Target
             partner_name=existing[0].get("partner_name"),
         )
 
+        invalidate_module("crm")
         return {
             "success": True,
             "message": f"Lead '{existing[0]['name']}' moved to stage '{stage[0]['name']}'"

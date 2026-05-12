@@ -5,6 +5,7 @@ from typing import Optional, List, Any
 import logging
 
 from app.services.odoo_service import get_odoo_service
+from app.services.cache import get_cache, set_cache, invalidate_module
 from app.workflows.engine import get_workflow_engine
 from app.workflows.storage import should_emit_low_stock_workflow, get_inventory_alerts
 
@@ -741,6 +742,11 @@ def search_contacts(
 @router.get("/stats")
 def get_inventory_stats():
     """Get inventory dashboard statistics — aggregated across all connections."""
+    cache_key = "zettasynk:inventory:stats"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
         total_products = 0
@@ -776,7 +782,7 @@ def get_inventory_stats():
             except Exception as e:
                 logger.warning("Inventory stats skipping client: %s", e)
 
-        return {
+        result = {
             "total_products": total_products,
             "total_receipts": total_receipts,
             "pending_receipts": pending_receipts,
@@ -787,6 +793,8 @@ def get_inventory_stats():
             "stock_value": stock_value,
             "open_inventory_alerts": len(get_inventory_alerts(limit=500)),
         }
+        set_cache(cache_key, result, ttl=600)
+        return result
     except Exception as e:
         logger.error(f"Error fetching inventory stats: {e}")
         raise HTTPException(status_code=500, detail=str(e))

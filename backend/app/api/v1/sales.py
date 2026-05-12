@@ -5,6 +5,7 @@ from typing import Optional, List, Any
 import logging
 
 from app.services.odoo_service import get_odoo_service
+from app.services.cache import get_cache, set_cache, invalidate_module
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -159,6 +160,11 @@ def get_orders(
     limit: int = Query(50, ge=1, le=200),
 ):
     """List sale orders / quotations — aggregated across all connections."""
+    cache_key = f"zettasynk:sales:orders:{search}:{state}:{offset}:{limit}"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
         domain = []
@@ -181,7 +187,9 @@ def get_orders(
                 total += count
             except Exception as e:
                 logger.warning("Orders fetch skipping client: %s", e)
-        return {"orders": all_orders, "total": total, "returned": len(all_orders)}
+        result = {"orders": all_orders, "total": total, "returned": len(all_orders)}
+        set_cache(cache_key, result, ttl=300)
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -259,6 +267,7 @@ def create_order(req: OrderCreateRequest):
             'sale.order', [('id', '=', new_id)],
             fields=ORDER_FIELDS, limit=1
         )
+        invalidate_module("sales")
         return {"success": True, "order_id": new_id, "order": created[0] if created else {"id": new_id}}
     except HTTPException:
         raise
@@ -280,6 +289,7 @@ def update_order(order_id: int, req: OrderUpdateRequest):
         updated = client.search_read(
             'sale.order', [('id', '=', order_id)], fields=ORDER_FIELDS, limit=1
         )
+        invalidate_module("sales")
         return {"success": True, "order": updated[0] if updated else {"id": order_id}}
     except HTTPException:
         raise
@@ -303,6 +313,7 @@ def delete_order(order_id: int):
             raise HTTPException(status_code=400, detail="Only draft or cancelled orders can be deleted")
 
         client.unlink_record('sale.order', [order_id])
+        invalidate_module("sales")
         return {"success": True, "message": f"Order {existing[0]['name']} deleted"}
     except HTTPException:
         raise
@@ -375,6 +386,11 @@ def get_products(
     limit: int = Query(50, ge=1, le=200),
 ):
     """List products"""
+    cache_key = f"zettasynk:sales:products:{search}:{sale_ok}:{offset}:{limit}"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         client = _get_client()
         domain = []
@@ -389,7 +405,9 @@ def get_products(
             order='name ASC'
         )
         total = client.search_count('product.product', domain)
-        return {"products": products, "total": total, "returned": len(products)}
+        result = {"products": products, "total": total, "returned": len(products)}
+        set_cache(cache_key, result, ttl=600)
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -427,6 +445,7 @@ def create_product(req: ProductCreateRequest):
             'product.product', [('id', '=', new_id)],
             fields=PRODUCT_FIELDS, limit=1
         )
+        invalidate_module("sales")
         return {"success": True, "product_id": new_id, "product": created[0] if created else {"id": new_id}}
     except Exception as e:
         logger.error(f"Error creating product: {e}")
@@ -447,6 +466,7 @@ def update_product(product_id: int, req: ProductUpdateRequest):
             'product.product', [('id', '=', product_id)],
             fields=PRODUCT_FIELDS, limit=1
         )
+        invalidate_module("sales")
         return {"success": True, "product": updated[0] if updated else {"id": product_id}}
     except HTTPException:
         raise
@@ -460,8 +480,8 @@ def delete_product(product_id: int):
     """Delete / archive a product"""
     try:
         client = _get_client()
-        # Archive instead of delete (safer)
         client.write_record('product.product', [product_id], {'active': False})
+        invalidate_module("sales")
         return {"success": True, "message": f"Product {product_id} archived"}
     except Exception as e:
         logger.error(f"Error archiving product {product_id}: {e}")
@@ -612,6 +632,11 @@ def delete_pricelist_item(pricelist_id: int, item_id: int):
 @router.get("/stats")
 def get_sales_stats():
     """Get sales dashboard statistics — aggregated across all connections."""
+    cache_key = "zettasynk:sales:stats"
+    cached_val = get_cache(cache_key)
+    if cached_val is not None:
+        return cached_val
+
     try:
         all_clients = _get_all_clients()
         total_quotations = 0
@@ -637,7 +662,7 @@ def get_sales_stats():
             except Exception as e:
                 logger.warning("Sales stats skipping client: %s", e)
 
-        return {
+        result = {
             "total_quotations": total_quotations,
             "total_orders": total_orders,
             "total_products": total_products,
@@ -645,6 +670,8 @@ def get_sales_stats():
             "total_revenue": total_revenue,
             "to_invoice": to_invoice,
         }
+        set_cache(cache_key, result, ttl=600)
+        return result
     except Exception as e:
         logger.error(f"Error fetching sales stats: {e}")
         raise HTTPException(status_code=500, detail=str(e))
