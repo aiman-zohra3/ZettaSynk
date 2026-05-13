@@ -194,6 +194,23 @@ def get_active_clients() -> List[Any]:
         return list(_pool.values())
 
 
+def get_client_for_model(model_name: str) -> Optional[Any]:
+    """
+    Return the first active OdooClient that has the given model available.
+    Useful for module-specific APIs like inventory (stock.picking).
+    """
+    clients = get_active_clients()
+    for client in clients:
+        try:
+            # Check if model exists by searching ir.model
+            model_ids = client._execute('ir.model', 'search', [('model', '=', model_name)], {})
+            if model_ids:
+                return client
+        except Exception:
+            continue
+    return None
+
+
 def test_connection(conn_id: str) -> Dict:
     """
     Try to authenticate an Odoo connection and update its status in Supabase.

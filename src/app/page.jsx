@@ -257,19 +257,19 @@ export default function LandingPage() {
           <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
             {/* ── left copy ── */}
             <div className="max-w-2xl">
-              <motion.div variants={fadeUp} initial="hidden" animate="visible" custom={0} className="inline-flex flex-col sm:flex-row items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-100 mb-6">
+              {/* <motion.div variants={fadeUp} initial="hidden" animate="visible" custom={0} className="inline-flex flex-col sm:flex-row items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-100 mb-6">
                 <div className="inline-flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-blue-600" />
                   <span className="text-sm font-medium text-blue-700">AI-Powered ERP Intelligence</span>
                 </div>
                 <motion.span initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }} className="text-xs text-slate-500 ml-1">Multi-Odoo accounts • Unified data across instances • Role-based access</motion.span>
-              </motion.div>
+              </motion.div> */}
 
               <motion.h1 variants={fadeUp} initial="hidden" animate="visible" custom={1} className="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-extrabold leading-[1.08] tracking-tight">
                 <span className="text-slate-900">Connect Your</span>
                 <br />
                 <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 bg-clip-text text-transparent">
-                  Odoo ERP
+                  Odoo ERP & Hubspot CRM
                 </span>
                 <br />
                 <span className="text-slate-900">to AI</span>

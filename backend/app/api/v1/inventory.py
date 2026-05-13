@@ -64,7 +64,7 @@ MOVE_FIELDS = [
 PRODUCT_FIELDS = [
     'name', 'default_code', 'list_price', 'standard_price',
     'type', 'categ_id', 'barcode', 'uom_id', 'active',
-    'sale_ok', 'purchase_ok', 'tracking',
+    'sale_ok', 'purchase_ok',
     'qty_available', 'virtual_available', 'incoming_qty',
     'outgoing_qty', 'free_qty', 'weight', 'volume',
     'image_128',
@@ -148,6 +148,16 @@ class ProductUpdateRequest(BaseModel):
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 def _get_client():
+    # Try to find a client that has stock.picking (inventory module)
+    try:
+        from app.services.odoo_connections import get_client_for_model
+        client = get_client_for_model('stock.picking')
+        if client:
+            return client
+    except Exception:
+        pass
+
+    # Fallback to original behavior
     odoo = get_odoo_service()
     if odoo and odoo.client:
         return odoo.client
@@ -159,7 +169,7 @@ def _get_client():
             return clients[0]
     except Exception:
         pass
-    raise HTTPException(status_code=503, detail="No Odoo connection available. Add one via Admin → Connectors.")
+    raise HTTPException(status_code=503, detail="No Odoo connection with Inventory module available. Add one via Admin → Connectors.")
 
 
 def _get_all_clients():

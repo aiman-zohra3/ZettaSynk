@@ -512,24 +512,25 @@ def delete_ticket(client: HubSpot, ticket_id: str) -> Dict[str, Any]:
 # ─── Orders ───────────────────────────────────────────────────────────────────
 
 def search_orders(client: HubSpot, query: str = "", stage_id: str = "", limit: int = 50, offset: int = 0) -> Dict[str, Any]:
-    """Search HubSpot orders."""
+    """Search HubSpot orders (custom CRM object)."""
     try:
-        filters = []
-        if query:
-            filters.append({"propertyName": "hs_order_name", "operator": "CONTAINS_TOKEN", "value": query})
-        if stage_id:
-            filters.append({"propertyName": "hs_order_stage", "operator": "EQ", "value": stage_id})
+        if query or stage_id:
+            filters = []
+            if query:
+                filters.append({"propertyName": "hs_order_name", "operator": "CONTAINS_TOKEN", "value": query})
+            if stage_id:
+                filters.append({"propertyName": "hs_order_stage", "operator": "EQ", "value": stage_id})
 
-        if filters:
             search_req = {
                 "filter_groups": [{"filters": filters}],
                 "limit": limit,
                 "after": str(offset) if offset else None,
                 "sorts": [{"propertyName": "createdate", "direction": "DESCENDING"}]
             }
-            resp = client.crm.orders.search_api.do_search(public_object_search_request=search_req)
+            resp = client.crm.objects.search_api.do_search("orders", public_object_search_request=search_req)
         else:
-            resp = client.crm.orders.basic_api.get_page(
+            resp = client.crm.objects.basic_api.get_page(
+                "orders",
                 limit=min(limit, 100),
                 after=str(offset) if offset else None,
                 properties=["hs_order_name", "hs_order_stage", "hs_order_total_price",
@@ -545,7 +546,8 @@ def search_orders(client: HubSpot, query: str = "", stage_id: str = "", limit: i
 def get_order(client: HubSpot, order_id: str) -> Dict[str, Any]:
     """Get a single HubSpot order."""
     try:
-        order = client.crm.orders.basic_api.get_by_id(
+        order = client.crm.objects.basic_api.get_by_id(
+            "orders",
             order_id=order_id,
             properties=["hs_order_name", "hs_order_stage", "hs_order_total_price",
                         "hs_order_source_store", "hs_order_status", "createdate",
@@ -558,11 +560,10 @@ def get_order(client: HubSpot, order_id: str) -> Dict[str, Any]:
 
 def create_order(client: HubSpot, props: Dict[str, Any]) -> Dict[str, Any]:
     """Create a HubSpot order."""
-    if not ORDERS_AVAILABLE:
-        return {"success": False, "error": "Orders CRM object not available in this HubSpot SDK version"}
     try:
-        inp = OrderInput(properties=props)
-        order = client.crm.orders.basic_api.create(simple_public_object_input=inp)
+        from hubspot.crm.objects import SimplePublicObjectInput as ObjectInput
+        inp = ObjectInput(properties=props)
+        order = client.crm.objects.basic_api.create("orders", simple_public_object_input_for_create=inp)
         return {"success": True, "data": _normalize(order)}
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -570,11 +571,10 @@ def create_order(client: HubSpot, props: Dict[str, Any]) -> Dict[str, Any]:
 
 def update_order(client: HubSpot, order_id: str, props: Dict[str, Any]) -> Dict[str, Any]:
     """Update a HubSpot order."""
-    if not ORDERS_AVAILABLE:
-        return {"success": False, "error": "Orders CRM object not available in this HubSpot SDK version"}
     try:
-        inp = OrderInput(properties=props)
-        order = client.crm.orders.basic_api.update(order_id=order_id, simple_public_object_input=inp)
+        from hubspot.crm.objects import SimplePublicObjectInput as ObjectInput
+        inp = ObjectInput(properties=props)
+        order = client.crm.objects.basic_api.update("orders", order_id, simple_public_object_input=inp)
         return {"success": True, "data": _normalize(order)}
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -583,7 +583,7 @@ def update_order(client: HubSpot, order_id: str, props: Dict[str, Any]) -> Dict[
 def delete_order(client: HubSpot, order_id: str) -> Dict[str, Any]:
     """Archive a HubSpot order."""
     try:
-        client.crm.orders.basic_api.archive(order_id=order_id)
+        client.crm.objects.basic_api.archive("orders", order_id)
         return {"success": True, "message": f"Order {order_id} archived"}
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -659,7 +659,7 @@ def get_stats(client: HubSpot) -> Dict[str, Any]:
         deals_resp = client.crm.deals.search_api.do_search(public_object_search_request={"limit": 1})
         products_resp = client.crm.products.search_api.do_search(public_object_search_request={"limit": 1})
         tickets_resp = client.crm.tickets.search_api.do_search(public_object_search_request={"limit": 1})
-        orders_resp = client.crm.orders.search_api.do_search(public_object_search_request={"limit": 1})
+        orders_resp = client.crm.objects.search_api.do_search("orders", public_object_search_request={"limit": 1})
 
         # Get deal pipeline value
         deals_page = client.crm.deals.basic_api.get_page(limit=100, properties=["amount", "dealstage"])

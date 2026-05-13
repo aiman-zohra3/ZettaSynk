@@ -21,7 +21,6 @@ import {
 const API = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
 const BASE = `${API}/api/v1/hubspot`;
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 function fmt(n) {
   if (n == null) return '–';
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
@@ -100,6 +99,80 @@ function Pagination({ offset, limit, total, onPrev, onNext, loading }) {
   );
 }
 
+function ConfirmDialog({ open, title, message, onConfirm, onCancel, loading }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="bg-white dark:bg-gray-900 rounded-xl p-6 max-w-sm w-full mx-4 shadow-xl">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="p-2 rounded-full bg-red-100 text-red-600">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+          <h3 className="text-lg font-semibold">{title}</h3>
+        </div>
+        <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">{message}</p>
+        <div className="flex gap-3 justify-end">
+          <button onClick={onCancel} disabled={loading}
+            className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-800">
+            Cancel
+          </button>
+          <button onClick={onConfirm} disabled={loading}
+            className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm disabled:opacity-50 hover:bg-red-700">
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Delete'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EditModal({ open, title, fields, values, onChange, onSave, onCancel, loading }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="bg-white dark:bg-gray-900 rounded-xl p-6 max-w-lg w-full mx-4 shadow-xl max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-semibold">{title}</h3>
+          <button onClick={onCancel} className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="space-y-3">
+          {fields.map(f => (
+            <div key={f.key}>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                {f.label}{f.required && ' *'}
+              </label>
+              {f.type === 'textarea' ? (
+                <textarea value={values[f.key] || ''} onChange={e => onChange(f.key, e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm" rows={3} />
+              ) : f.type === 'select' ? (
+                <select value={values[f.key] || ''} onChange={e => onChange(f.key, e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm">
+                  {f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              ) : (
+                <input type={f.type || 'text'} value={values[f.key] || ''} onChange={e => onChange(f.key, e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm" placeholder={f.placeholder} />
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-3 justify-end mt-6">
+          <button onClick={onCancel} disabled={loading}
+            className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-800">
+            Cancel
+          </button>
+          <button onClick={onSave} disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm disabled:opacity-50 hover:bg-blue-700">
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONTACTS TAB
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -121,6 +194,10 @@ function ContactsTab({ showToast }) {
   const [createForm, setCreateForm] = useState({ email: '', firstname: '', lastname: '', company: '', phone: '' });
   const [saving, setSaving] = useState(false);
 
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
   const handleCreate = async () => {
     if (!createForm.email) return showToast('Email is required', 'error');
     setSaving(true);
@@ -129,6 +206,34 @@ function ContactsTab({ showToast }) {
       showToast('Contact created', 'success');
       setCreating(false);
       setCreateForm({ email: '', firstname: '', lastname: '', company: '', phone: '' });
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const openEdit = (c) => {
+    setEditing(c.id);
+    setEditForm({ firstname: c.firstname || '', lastname: c.lastname || '', email: c.email || '', company: c.company || '', phone: c.phone || '' });
+  };
+
+  const handleEdit = async () => {
+    if (!editForm.email) return showToast('Email is required', 'error');
+    setSaving(true);
+    try {
+      await update.mutateAsync({ id: editing, ...editForm });
+      showToast('Contact updated', 'success');
+      setEditing(null);
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    setSaving(true);
+    try {
+      await remove.mutateAsync(deleteTarget);
+      showToast('Contact deleted', 'success');
+      setDeleteTarget(null);
       invalidate();
     } catch (e) { showToast(e.message, 'error'); }
     finally { setSaving(false); }
@@ -190,6 +295,7 @@ function ContactsTab({ showToast }) {
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Phone</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Stage</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Created</th>
+                <th className="text-right px-4 py-3 font-medium text-gray-500">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -205,6 +311,16 @@ function ContactsTab({ showToast }) {
                     )}
                   </td>
                   <td className="px-4 py-3 text-gray-500">{fmtDate(c.hs_createdate || c.created_at)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button onClick={() => openEdit(c)} className="p-1.5 hover:bg-blue-50 rounded text-blue-600" title="Edit">
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => setDeleteTarget(c.id)} className="p-1.5 hover:bg-red-50 rounded text-red-600" title="Delete">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -216,6 +332,28 @@ function ContactsTab({ showToast }) {
           </div>
         </div>
       )}
+
+      <EditModal open={!!editing} title="Edit Contact"
+        fields={[
+          { key: 'email', label: 'Email', required: true },
+          { key: 'firstname', label: 'First Name' },
+          { key: 'lastname', label: 'Last Name' },
+          { key: 'company', label: 'Company' },
+          { key: 'phone', label: 'Phone' },
+        ]}
+        values={editForm}
+        onChange={(k, v) => setEditForm(p => ({ ...p, [k]: v }))}
+        onSave={handleEdit}
+        onCancel={() => setEditing(null)}
+        loading={saving}
+      />
+
+      <ConfirmDialog open={!!deleteTarget} title="Delete Contact"
+        message="Are you sure you want to delete this contact? This action cannot be undone."
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+        loading={saving}
+      />
     </div>
   );
 }
@@ -230,8 +368,61 @@ function CompaniesTab({ showToast }) {
   const queryClient = useQueryClient();
 
   const { data, isLoading, refetch } = useHubspotCompanies({ search, offset, limit: LIMIT });
+  const { create, update, remove } = useHubspotCompanyMutations();
+
   const companies = data?.data || [];
   const total = data?.total || 0;
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['hubspot'] });
+
+  const [creating, setCreating] = useState(false);
+  const [createForm, setCreateForm] = useState({ name: '', domain: '', industry: '', phone: '' });
+  const [saving, setSaving] = useState(false);
+
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const handleCreate = async () => {
+    if (!createForm.name) return showToast('Company name is required', 'error');
+    setSaving(true);
+    try {
+      await create.mutateAsync(createForm);
+      showToast('Company created', 'success');
+      setCreating(false);
+      setCreateForm({ name: '', domain: '', industry: '', phone: '' });
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const openEdit = (c) => {
+    setEditing(c.id);
+    setEditForm({ name: c.name || '', domain: c.domain || '', industry: c.industry || '', phone: c.phone || '', numberofemployees: c.numberofemployees || '', annualrevenue: c.annualrevenue || '' });
+  };
+
+  const handleEdit = async () => {
+    if (!editForm.name) return showToast('Company name is required', 'error');
+    setSaving(true);
+    try {
+      await update.mutateAsync({ id: editing, ...editForm });
+      showToast('Company updated', 'success');
+      setEditing(null);
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    setSaving(true);
+    try {
+      await remove.mutateAsync(deleteTarget);
+      showToast('Company deleted', 'success');
+      setDeleteTarget(null);
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
 
   return (
     <div className="space-y-4">
@@ -242,13 +433,40 @@ function CompaniesTab({ showToast }) {
             onChange={e => { setSearch(e.target.value); setOffset(0); }}
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500" />
         </div>
+        <button onClick={() => setCreating(true)}
+          className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">
+          <Plus className="w-4 h-4" /> Add Company
+        </button>
         <button onClick={() => refetch()} className="p-2.5 border rounded-lg hover:bg-gray-50">
           <RefreshCw className="w-4 h-4" />
         </button>
       </div>
 
+      {creating && (
+        <div className="bg-white border rounded-xl p-4 space-y-3">
+          <h3 className="font-medium">New Company</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <input placeholder="Company Name *" value={createForm.name} onChange={e => setCreateForm(p => ({ ...p, name: e.target.value }))}
+              className="px-3 py-2 border rounded-lg text-sm" />
+            <input placeholder="Domain" value={createForm.domain} onChange={e => setCreateForm(p => ({ ...p, domain: e.target.value }))}
+              className="px-3 py-2 border rounded-lg text-sm" />
+            <input placeholder="Industry" value={createForm.industry} onChange={e => setCreateForm(p => ({ ...p, industry: e.target.value }))}
+              className="px-3 py-2 border rounded-lg text-sm" />
+            <input placeholder="Phone" value={createForm.phone} onChange={e => setCreateForm(p => ({ ...p, phone: e.target.value }))}
+              className="px-3 py-2 border rounded-lg text-sm" />
+          </div>
+          <div className="flex gap-2">
+            <button onClick={handleCreate} disabled={saving}
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm disabled:opacity-50">
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
+            </button>
+            <button onClick={() => setCreating(false)} className="px-4 py-2 border rounded-lg text-sm">Cancel</button>
+          </div>
+        </div>
+      )}
+
       {isLoading ? <LoadingSpinner text="Loading companies..." /> : companies.length === 0 ? (
-        <EmptyState icon={Building2} title="No companies found" description="No companies match your search." />
+        <EmptyState icon={Building2} title="No companies found" description="Add your first company or adjust your search." />
       ) : (
         <div className="bg-white border rounded-xl overflow-hidden">
           <table className="w-full text-sm">
@@ -259,6 +477,7 @@ function CompaniesTab({ showToast }) {
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Industry</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Employees</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Revenue</th>
+                <th className="text-right px-4 py-3 font-medium text-gray-500">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -269,6 +488,16 @@ function CompaniesTab({ showToast }) {
                   <td className="px-4 py-3">{c.industry || '–'}</td>
                   <td className="px-4 py-3">{c.numberofemployees ? Number(c.numberofemployees).toLocaleString() : '–'}</td>
                   <td className="px-4 py-3">{c.annualrevenue ? fmt(Number(c.annualrevenue)) : '–'}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button onClick={() => openEdit(c)} className="p-1.5 hover:bg-blue-50 rounded text-blue-600" title="Edit">
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => setDeleteTarget(c.id)} className="p-1.5 hover:bg-red-50 rounded text-red-600" title="Delete">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -280,13 +509,36 @@ function CompaniesTab({ showToast }) {
           </div>
         </div>
       )}
+
+      <EditModal open={!!editing} title="Edit Company"
+        fields={[
+          { key: 'name', label: 'Company Name', required: true },
+          { key: 'domain', label: 'Domain' },
+          { key: 'industry', label: 'Industry' },
+          { key: 'phone', label: 'Phone' },
+          { key: 'numberofemployees', label: 'Employees', type: 'number' },
+          { key: 'annualrevenue', label: 'Annual Revenue', type: 'number' },
+        ]}
+        values={editForm}
+        onChange={(k, v) => setEditForm(p => ({ ...p, [k]: v }))}
+        onSave={handleEdit}
+        onCancel={() => setEditing(null)}
+        loading={saving}
+      />
+
+      <ConfirmDialog open={!!deleteTarget} title="Delete Company"
+        message="Are you sure you want to delete this company? This action cannot be undone."
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+        loading={saving}
+      />
     </div>
   );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // DEALS TAB
-// ═══════════════════════════════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════════════════════════════
 function DealsTab({ showToast }) {
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
@@ -294,7 +546,7 @@ function DealsTab({ showToast }) {
   const queryClient = useQueryClient();
 
   const { data, isLoading, refetch } = useHubspotDeals({ search, offset, limit: LIMIT });
-  const { create } = useHubspotDealMutations();
+  const { create, update, remove } = useHubspotDealMutations();
   const deals = data?.data || [];
   const total = data?.total || 0;
 
@@ -303,6 +555,10 @@ function DealsTab({ showToast }) {
   const [creating, setCreating] = useState(false);
   const [createForm, setCreateForm] = useState({ dealname: '', amount: '', closedate: '' });
   const [saving, setSaving] = useState(false);
+
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const handleCreate = async () => {
     if (!createForm.dealname) return showToast('Deal name is required', 'error');
@@ -314,6 +570,36 @@ function DealsTab({ showToast }) {
       showToast('Deal created', 'success');
       setCreating(false);
       setCreateForm({ dealname: '', amount: '', closedate: '' });
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const openEdit = (d) => {
+    setEditing(d.id);
+    setEditForm({ dealname: d.dealname || '', amount: d.amount || '', closedate: d.closedate || '', dealstage: d.dealstage || '', description: d.description || '' });
+  };
+
+  const handleEdit = async () => {
+    if (!editForm.dealname) return showToast('Deal name is required', 'error');
+    setSaving(true);
+    try {
+      const props = { ...editForm };
+      if (props.amount) props.amount = parseFloat(props.amount);
+      await update.mutateAsync({ id: editing, ...props });
+      showToast('Deal updated', 'success');
+      setEditing(null);
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    setSaving(true);
+    try {
+      await remove.mutateAsync(deleteTarget);
+      showToast('Deal deleted', 'success');
+      setDeleteTarget(null);
       invalidate();
     } catch (e) { showToast(e.message, 'error'); }
     finally { setSaving(false); }
@@ -370,6 +656,7 @@ function DealsTab({ showToast }) {
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Stage</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Close Date</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Created</th>
+                <th className="text-right px-4 py-3 font-medium text-gray-500">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -382,6 +669,16 @@ function DealsTab({ showToast }) {
                   </td>
                   <td className="px-4 py-3">{fmtDate(d.closedate)}</td>
                   <td className="px-4 py-3 text-gray-500">{fmtDate(d.createdate)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button onClick={() => openEdit(d)} className="p-1.5 hover:bg-blue-50 rounded text-blue-600" title="Edit">
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => setDeleteTarget(d.id)} className="p-1.5 hover:bg-red-50 rounded text-red-600" title="Delete">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -393,6 +690,28 @@ function DealsTab({ showToast }) {
           </div>
         </div>
       )}
+
+      <EditModal open={!!editing} title="Edit Deal"
+        fields={[
+          { key: 'dealname', label: 'Deal Name', required: true },
+          { key: 'amount', label: 'Amount', type: 'number' },
+          { key: 'closedate', label: 'Close Date' },
+          { key: 'dealstage', label: 'Stage' },
+          { key: 'description', label: 'Description', type: 'textarea' },
+        ]}
+        values={editForm}
+        onChange={(k, v) => setEditForm(p => ({ ...p, [k]: v }))}
+        onSave={handleEdit}
+        onCancel={() => setEditing(null)}
+        loading={saving}
+      />
+
+      <ConfirmDialog open={!!deleteTarget} title="Delete Deal"
+        message="Are you sure you want to delete this deal? This action cannot be undone."
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+        loading={saving}
+      />
     </div>
   );
 }
@@ -418,22 +737,56 @@ function OrdersTab({ showToast }) {
   const [createForm, setCreateForm] = useState({
     hs_order_name: '',
     hs_order_stage: '',
-    hs_order_total_price: '',
     hs_order_source_store: '',
     hs_order_description: ''
   });
   const [saving, setSaving] = useState(false);
 
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
   const handleCreate = async () => {
     if (!createForm.hs_order_name) return showToast('Order name is required', 'error');
     setSaving(true);
     try {
-      const props = { ...createForm };
-      if (props.hs_order_total_price) props.hs_order_total_price = parseFloat(props.hs_order_total_price);
-      await create.mutateAsync(props);
+      await create.mutateAsync(createForm);
       showToast('Order created', 'success');
       setCreating(false);
-      setCreateForm({ hs_order_name: '', hs_order_stage: '', hs_order_total_price: '', hs_order_source_store: '', hs_order_description: '' });
+      setCreateForm({ hs_order_name: '', hs_order_stage: '', hs_order_source_store: '', hs_order_description: '' });
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const openEdit = (o) => {
+    setEditing(o.id);
+    setEditForm({
+      hs_order_name: o.hs_order_name || '',
+      hs_order_stage: o.hs_order_stage || '',
+      hs_order_source_store: o.hs_order_source_store || '',
+      hs_order_description: o.hs_order_description || '',
+    });
+  };
+
+  const handleEdit = async () => {
+    if (!editForm.hs_order_name) return showToast('Order name is required', 'error');
+    setSaving(true);
+    try {
+      await update.mutateAsync({ id: editing, ...editForm });
+      showToast('Order updated', 'success');
+      setEditing(null);
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    setSaving(true);
+    try {
+      await remove.mutateAsync(deleteTarget);
+      showToast('Order deleted', 'success');
+      setDeleteTarget(null);
       invalidate();
     } catch (e) { showToast(e.message, 'error'); }
     finally { setSaving(false); }
@@ -465,8 +818,6 @@ function OrdersTab({ showToast }) {
               className="px-3 py-2 border rounded-lg text-sm" />
             <input placeholder="Stage" value={createForm.hs_order_stage} onChange={e => setCreateForm(p => ({ ...p, hs_order_stage: e.target.value }))}
               className="px-3 py-2 border rounded-lg text-sm" />
-            <input placeholder="Total Price" type="number" value={createForm.hs_order_total_price} onChange={e => setCreateForm(p => ({ ...p, hs_order_total_price: e.target.value }))}
-              className="px-3 py-2 border rounded-lg text-sm" />
             <input placeholder="Source Store" value={createForm.hs_order_source_store} onChange={e => setCreateForm(p => ({ ...p, hs_order_source_store: e.target.value }))}
               className="px-3 py-2 border rounded-lg text-sm" />
             <textarea placeholder="Description" value={createForm.hs_order_description} onChange={e => setCreateForm(p => ({ ...p, hs_order_description: e.target.value }))}
@@ -491,11 +842,9 @@ function OrdersTab({ showToast }) {
               <tr>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Name</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Stage</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-500">Order → Contacts</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Source Store</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-500">Total Price</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Created Date</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-500">Order → Line items</th>
+                <th className="text-right px-4 py-3 font-medium text-gray-500">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -505,11 +854,18 @@ function OrdersTab({ showToast }) {
                   <td className="px-4 py-3">
                     <span className="px-2 py-0.5 bg-purple-100 text-purple-700 rounded-full text-xs">{o.hs_order_stage || '–'}</span>
                   </td>
-                  <td className="px-4 py-3 text-gray-500">–</td>
                   <td className="px-4 py-3">{o.hs_order_source_store || '–'}</td>
-                  <td className="px-4 py-3 font-semibold text-green-600">{o.hs_order_total_price ? fmt(Number(o.hs_order_total_price)) : '–'}</td>
                   <td className="px-4 py-3 text-gray-500">{fmtDate(o.createdate || o.created_at)}</td>
-                  <td className="px-4 py-3 text-gray-500">–</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button onClick={() => openEdit(o)} className="p-1.5 hover:bg-blue-50 rounded text-blue-600" title="Edit">
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => setDeleteTarget(o.id)} className="p-1.5 hover:bg-red-50 rounded text-red-600" title="Delete">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -521,6 +877,27 @@ function OrdersTab({ showToast }) {
           </div>
         </div>
       )}
+
+      <EditModal open={!!editing} title="Edit Order"
+        fields={[
+          { key: 'hs_order_name', label: 'Order Name', required: true },
+          { key: 'hs_order_stage', label: 'Stage' },
+          { key: 'hs_order_source_store', label: 'Source Store' },
+          { key: 'hs_order_description', label: 'Description', type: 'textarea' },
+        ]}
+        values={editForm}
+        onChange={(k, v) => setEditForm(p => ({ ...p, [k]: v }))}
+        onSave={handleEdit}
+        onCancel={() => setEditing(null)}
+        loading={saving}
+      />
+
+      <ConfirmDialog open={!!deleteTarget} title="Delete Order"
+        message="Are you sure you want to delete this order? This action cannot be undone."
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+        loading={saving}
+      />
     </div>
   );
 }
@@ -535,7 +912,7 @@ function TicketsTab({ showToast }) {
   const queryClient = useQueryClient();
 
   const { data, isLoading, refetch } = useHubspotTickets({ search, offset, limit: LIMIT });
-  const { create } = useHubspotTicketMutations();
+  const { create, update, remove } = useHubspotTicketMutations();
   const tickets = data?.data || [];
   const total = data?.total || 0;
 
@@ -545,6 +922,10 @@ function TicketsTab({ showToast }) {
   const [createForm, setCreateForm] = useState({ subject: '', content: '', hs_ticket_priority: 'MEDIUM' });
   const [saving, setSaving] = useState(false);
 
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
   const handleCreate = async () => {
     if (!createForm.subject) return showToast('Subject is required', 'error');
     setSaving(true);
@@ -553,6 +934,34 @@ function TicketsTab({ showToast }) {
       showToast('Ticket created', 'success');
       setCreating(false);
       setCreateForm({ subject: '', content: '', hs_ticket_priority: 'MEDIUM' });
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const openEdit = (t) => {
+    setEditing(t.id);
+    setEditForm({ subject: t.subject || '', content: t.content || '', hs_ticket_priority: t.hs_ticket_priority || 'MEDIUM', hs_ticket_status: t.hs_ticket_status || '' });
+  };
+
+  const handleEdit = async () => {
+    if (!editForm.subject) return showToast('Subject is required', 'error');
+    setSaving(true);
+    try {
+      await update.mutateAsync({ id: editing, ...editForm });
+      showToast('Ticket updated', 'success');
+      setEditing(null);
+      invalidate();
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    setSaving(true);
+    try {
+      await remove.mutateAsync(deleteTarget);
+      showToast('Ticket deleted', 'success');
+      setDeleteTarget(null);
       invalidate();
     } catch (e) { showToast(e.message, 'error'); }
     finally { setSaving(false); }
@@ -620,6 +1029,7 @@ function TicketsTab({ showToast }) {
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Status</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Priority</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500">Created</th>
+                <th className="text-right px-4 py-3 font-medium text-gray-500">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -639,6 +1049,16 @@ function TicketsTab({ showToast }) {
                     }`}>{t.hs_ticket_priority || '–'}</span>
                   </td>
                   <td className="px-4 py-3 text-gray-500">{fmtDate(t.createdate)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button onClick={() => openEdit(t)} className="p-1.5 hover:bg-blue-50 rounded text-blue-600" title="Edit">
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => setDeleteTarget(t.id)} className="p-1.5 hover:bg-red-50 rounded text-red-600" title="Delete">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -650,6 +1070,38 @@ function TicketsTab({ showToast }) {
           </div>
         </div>
       )}
+
+      <EditModal open={!!editing} title="Edit Ticket"
+        fields={[
+          { key: 'subject', label: 'Subject', required: true },
+          { key: 'hs_ticket_priority', label: 'Priority', type: 'select', options: [
+            { value: 'LOW', label: 'Low' },
+            { value: 'MEDIUM', label: 'Medium' },
+            { value: 'HIGH', label: 'High' },
+            { value: 'URGENT', label: 'Urgent' },
+          ]},
+          { key: 'hs_ticket_status', label: 'Status', type: 'select', options: [
+            { value: '', label: '–' },
+            { value: 'OPEN', label: 'Open' },
+            { value: 'CLOSED', label: 'Closed' },
+            { value: 'IN_PROGRESS', label: 'In Progress' },
+            { value: 'WAITING_ON_CUSTOMER', label: 'Waiting on Customer' },
+          ]},
+          { key: 'content', label: 'Description', type: 'textarea' },
+        ]}
+        values={editForm}
+        onChange={(k, v) => setEditForm(p => ({ ...p, [k]: v }))}
+        onSave={handleEdit}
+        onCancel={() => setEditing(null)}
+        loading={saving}
+      />
+
+      <ConfirmDialog open={!!deleteTarget} title="Delete Ticket"
+        message="Are you sure you want to delete this ticket? This action cannot be undone."
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+        loading={saving}
+      />
     </div>
   );
 }
@@ -738,7 +1190,6 @@ export default function HubSpotDashboard() {
 
   return (
     <div className="p-6 space-y-6">
-      {/* Toast */}
       {toast && (
         <div className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-lg shadow-lg text-white text-sm ${
           toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'
@@ -747,7 +1198,6 @@ export default function HubSpotDashboard() {
         </div>
       )}
 
-      {/* Header */}
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold">HubSpot CRM</h1>
@@ -755,7 +1205,6 @@ export default function HubSpotDashboard() {
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="border-b">
         <nav className="flex gap-1 -mb-px">
           {tabs.map(tab => {
@@ -775,7 +1224,6 @@ export default function HubSpotDashboard() {
         </nav>
       </div>
 
-      {/* Tab Content */}
       {activeTab === 'contacts' && <ContactsTab showToast={showToast} />}
       {activeTab === 'companies' && <CompaniesTab showToast={showToast} />}
       {activeTab === 'deals' && <DealsTab showToast={showToast} />}

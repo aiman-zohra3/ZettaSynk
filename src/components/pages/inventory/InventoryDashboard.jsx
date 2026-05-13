@@ -199,21 +199,26 @@ export default function InventoryDashboard() {
       )}
 
       {/* Stat Cards */}
-      {stats && (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          <StatCard title="Products" value={stats.total_products} icon={Package} color="blue" />
-          <StatCard title="Pending Receipts" value={stats.pending_receipts} icon={ArrowDownToLine} color="orange" subtitle={`of ${stats.total_receipts} total`} />
-          <StatCard title="Pending Deliveries" value={stats.pending_deliveries} icon={ArrowUpFromLine} color="purple" subtitle={`of ${stats.total_deliveries} total`} />
-          <StatCard title="Warehouses" value={stats.total_warehouses} icon={Warehouse} color="cyan" />
-          <StatCard
-            title="Open stock alerts"
-            value={stats.open_inventory_alerts ?? 0}
-            icon={AlertTriangle}
-            color="red"
-            subtitle="Automated low-stock check"
-          />
-        </div>
-      )}
+      <div className="flex items-center justify-between">
+        {stats && (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 flex-1">
+            <StatCard title="Products" value={stats.total_products} icon={Package} color="blue" />
+            <StatCard title="Pending Receipts" value={stats.pending_receipts} icon={ArrowDownToLine} color="orange" subtitle={`of ${stats.total_receipts} total`} />
+            <StatCard title="Pending Deliveries" value={stats.pending_deliveries} icon={ArrowUpFromLine} color="purple" subtitle={`of ${stats.total_deliveries} total`} />
+            <StatCard title="Warehouses" value={stats.total_warehouses} icon={Warehouse} color="cyan" />
+            <StatCard
+              title="Open stock alerts"
+              value={stats.open_inventory_alerts ?? 0}
+              icon={AlertTriangle}
+              color="red"
+              subtitle="Automated low-stock check"
+            />
+          </div>
+        )}
+        <button onClick={() => refetchStats()} className="p-2 border rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 ml-4" title="Refresh stats">
+          <RefreshCw className="w-4 h-4 text-gray-500" />
+        </button>
+      </div>
 
       {/* Tabs */}
       <div className="border-b border-gray-200 dark:border-gray-700">

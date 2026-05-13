@@ -92,7 +92,16 @@ export default function CRMDashboard() {
   const stats = statsData?.data || null;
   const stages = stagesData?.data || [];
   const leads = leadsData?.data || [];
-  const contacts = contactsData?.data || [];
+  // Deduplicate contacts by ID to fix React key warnings
+  const contacts = (() => {
+    const contactsData_raw = contactsData?.data || [];
+    const seen = new Set();
+    return contactsData_raw.filter(contact => {
+      if (seen.has(contact.id)) return false;
+      seen.add(contact.id);
+      return true;
+    });
+  })();
   const leadTotal = leadsData?.total || 0;
   const contactTotal = contactsData?.total || 0;
   const pipelineColumns = pipelineData?.data || [];
@@ -778,10 +787,10 @@ export default function CRMDashboard() {
                     <tbody className="divide-y divide-gray-200">
                       {contacts.length === 0 ? (
                         <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-500 text-sm">No contacts found</td></tr>
-                      ) : contacts.map(contact => {
+                      ) : contacts.map((contact, index) => {
                         const location = [contact.city, contact.state_id && Array.isArray(contact.state_id) ? contact.state_id[1] : null, contact.country_id && Array.isArray(contact.country_id) ? contact.country_id[1] : null].filter(Boolean).join(', ');
                         return (
-                          <tr key={contact.id} className="hover:bg-gray-50 transition-colors">
+                          <tr key={`contact-${contact.id}-${index}`} className="hover:bg-gray-50 transition-colors">
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-3">
                                 <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white ${contact.is_company ? 'bg-blue-500' : 'bg-purple-500'}`}>

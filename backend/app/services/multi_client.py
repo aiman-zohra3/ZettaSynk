@@ -18,16 +18,17 @@ def get_all_clients() -> List[Any]:
     # cache the resolved clients (shallow) for a short TTL to avoid repeated pool probes
     cached = get_cache("multi_client.get_all_clients")
     if cached is not None:
-        return cached
+        # Validate cache - ensure all items are actual client objects
+        if all(hasattr(c, 'search_read') for c in cached):
+            return cached
 
     results = []
     try:
         try:
-            from app.services.odoo_connections import get_active_clients, _pool
-            get_active_clients()  # refresh pool
-            from app.services.odoo_connections import _pool as pool
-            if pool:
-                results = list(pool.values())
+            from app.services.odoo_connections import get_active_clients
+            clients = get_active_clients()  # refresh pool
+            # Filter to only actual client objects
+            results = [c for c in clients if hasattr(c, 'search_read')]
         except Exception as e:
             logger.warning("Could not load pool: %s", e)
 
@@ -35,7 +36,7 @@ def get_all_clients() -> List[Any]:
             try:
                 from app.services.odoo_service import get_odoo_service
                 odoo = get_odoo_service()
-                if odoo and odoo.client:
+                if odoo and odoo.client and hasattr(odoo.client, 'search_read'):
                     results = [odoo.client]
             except Exception:
                 pass
