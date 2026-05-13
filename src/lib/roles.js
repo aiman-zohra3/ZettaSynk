@@ -36,6 +36,7 @@ export const ROLE_PERMISSIONS = {
     users: true,
     settings: true,
     logs: true,
+    hubspot: true,
   },
 
   manager: {
@@ -53,6 +54,7 @@ export const ROLE_PERMISSIONS = {
     users: false,
     settings: false,
     logs: false,
+    hubspot: true,
   },
 
   sales_manager: {
@@ -70,6 +72,7 @@ export const ROLE_PERMISSIONS = {
     users: false,
     settings: false,
     logs: false,
+    hubspot: true,
   },
 
   inventory_manager: {
@@ -87,6 +90,7 @@ export const ROLE_PERMISSIONS = {
     users: false,
     settings: false,
     logs: false,
+    hubspot: false,
   },
 
   finance: {
@@ -104,6 +108,7 @@ export const ROLE_PERMISSIONS = {
     users: false,
     settings: false,
     logs: false,
+    hubspot: false,
   },
 
   hr: {
@@ -121,6 +126,7 @@ export const ROLE_PERMISSIONS = {
     users: false,
     settings: false,
     logs: false,
+    hubspot: false,
   },
 
   viewer: {
@@ -138,6 +144,7 @@ export const ROLE_PERMISSIONS = {
     users: false,
     settings: false,
     logs: false,
+    hubspot: false,
   },
 };
 

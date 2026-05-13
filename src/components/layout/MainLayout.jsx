@@ -33,6 +33,8 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import { ROLE_LABELS } from '@/lib/roles';
 
+const API = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+
 const ALL_NAVIGATION = [
     { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main', permission: 'dashboard' },
     { name: 'CRM', href: '/crm', icon: Building2, category: 'main', permission: 'crm' },
@@ -43,6 +45,7 @@ const ALL_NAVIGATION = [
     { name: 'Finance', href: '/finance', icon: DollarSign, category: 'main', permission: 'finance' },
     { name: 'HR', href: '/hr', icon: UserCheck, category: 'main', permission: 'hr' },
     { name: 'Analytics', href: '/analytics', icon: BarChart3, category: 'main', permission: 'analytics' },
+    { name: 'HubSpot', href: '/hubspot', icon: Database, category: 'integrations', permission: 'hubspot' },
 ];
 
 const ALL_ADMIN_NAVIGATION = [
@@ -54,12 +57,38 @@ const ALL_ADMIN_NAVIGATION = [
 
 export function MainLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [hubSpotConnected, setHubSpotConnected] = useState(null); // null = loading, true/false = known
   const { theme, setTheme } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
   const { profile, signOut, can } = useAuth();
 
-  const navigation = ALL_NAVIGATION.filter(item => can(item.permission));
+  // Check HubSpot connection status
+  useEffect(() => {
+    let mounted = true;
+    const checkHubSpot = async () => {
+      try {
+        const res = await fetch(`${API}/api/v1/hubspot/connections`);
+        const json = await res.json();
+        const connections = json?.data || json?.connections || [];
+        if (mounted) setHubSpotConnected(connections.some(c => c.is_active));
+      } catch (e) {
+        console.warn('HubSpot connection check failed:', e);
+        if (mounted) setHubSpotConnected(false);
+      }
+    };
+    checkHubSpot();
+    const interval = setInterval(checkHubSpot, 30000);
+    return () => { mounted = false; clearInterval(interval); };
+  }, []);
+
+  // Filter navigation
+  const navigation = ALL_NAVIGATION.filter(item => {
+    if (item.name === 'HubSpot') {
+      return can(item.permission) && hubSpotConnected === true;
+    }
+    return can(item.permission);
+  });
   const adminNavigation = ALL_ADMIN_NAVIGATION.filter(item => can(item.permission));
 
   const handleLogout = async () => {
@@ -195,6 +224,40 @@ export function MainLayout({ children }) {
                 })}
               </div>
             </div>
+
+            {/* Integrations */}
+            {groupedNavigation.integrations?.length > 0 && (
+              <div>
+                <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+                  Integrations
+                </h3>
+                <div className="space-y-1">
+                  {groupedNavigation.integrations.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+                    
+                    return (
+                      <button
+                        key={item.name}
+                        onClick={() => {
+                          router.push(item.href);
+                          setSidebarOpen(false);
+                        }}
+                        className={cn(
+                          'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
+                          isActive
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                        )}
+                      >
+                        <Icon className="mr-3 h-5 w-5" />
+                        {item.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Admin */}
             {adminNavigation.length > 0 && (

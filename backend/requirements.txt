@@ -17,7 +17,7 @@ python-dotenv==1.0.0
 requests==2.31.0
 
 # HubSpot Integration
-hubspot-api-client==9.0.1
+hubspot-api-client==12.0.0
 
 # Odoo Integration
 odoorpc==0.9.0

@@ -23,23 +23,21 @@ from app.core.tools.inventory_tools import INVENTORY_TOOL_DEFINITIONS, execute_i
 from app.core.tools.hr_tools import HR_TOOL_DEFINITIONS, execute_hr_tool
 from app.core.tools.finance_tools import FINANCE_TOOL_DEFINITIONS, execute_finance_tool
 from app.core.tools.email_marketing_tools import EMAIL_MARKETING_TOOL_DEFINITIONS, execute_email_marketing_tool
+from app.core.tools.hubspot_tools import HUBSPOT_TOOL_DEFINITIONS, execute_hubspot_tool
 from app.core.tools.shared_tools import SHARED_TOOL_DEFINITIONS, execute_shared_tool
 
 # ─── Master list of tool definitions sent to the LLM ─────────────────────────
-# ONLY include LIVE (implemented) tools — stub tools are excluded so the LLM
-# never calls a tool that returns "not implemented" (reduces hallucination).
 ALL_TOOL_DEFINITIONS = (
     CRM_TOOL_DEFINITIONS
     + SALES_TOOL_DEFINITIONS
     + INVENTORY_TOOL_DEFINITIONS
     + HR_TOOL_DEFINITIONS
-    + FINANCE_TOOL_DEFINITIONS         # ✅ LIVE — full Accounting module (32 tools)
-    # + EMAIL_MARKETING_TOOL_DEFINITIONS # 🚧 Stub — uncomment when implemented
+    + FINANCE_TOOL_DEFINITIONS
+    + HUBSPOT_TOOL_DEFINITIONS          # ✅ LIVE — HubSpot CRM (11 tools)
     + SHARED_TOOL_DEFINITIONS
 )
 
 # ─── Tool name → executor mapping ────────────────────────────────────────────
-# Each executor is an async function: async def executor(tool_name, arguments, client) -> dict
 
 _TOOL_EXECUTORS = {}
 
@@ -52,8 +50,9 @@ _register(CRM_TOOL_DEFINITIONS, execute_crm_tool)
 _register(SALES_TOOL_DEFINITIONS, execute_sales_tool)
 _register(INVENTORY_TOOL_DEFINITIONS, execute_inventory_tool)
 _register(HR_TOOL_DEFINITIONS, execute_hr_tool)
-_register(FINANCE_TOOL_DEFINITIONS, execute_finance_tool)           # ✅ LIVE Accounting (32 tools)
+_register(FINANCE_TOOL_DEFINITIONS, execute_finance_tool)
 _register(EMAIL_MARKETING_TOOL_DEFINITIONS, execute_email_marketing_tool)
+_register(HUBSPOT_TOOL_DEFINITIONS, execute_hubspot_tool)
 _register(SHARED_TOOL_DEFINITIONS, execute_shared_tool)
 
 

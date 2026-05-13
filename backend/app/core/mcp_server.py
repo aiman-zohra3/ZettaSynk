@@ -7,7 +7,7 @@ import structlog
 from app.services.odoo_service import get_odoo_service
 from app.ai.rag_pipeline import get_rag_pipeline
 from app.services.llm_service import get_llm_service
-# from app.services.hubspot_service import HubSpotService
+from app.services.hubspot_service import get_hubspot_clients
 
 logger = structlog.get_logger()
 
@@ -40,8 +40,13 @@ class MCPServer:
             self.odoo_service = get_odoo_service()
             self.llm_service = get_llm_service()
             self.rag_pipeline = get_rag_pipeline()
-            self.hubspot_service = None
-            logger.info("MCP services initialized (Odoo, LLM, RAG)")
+            # HubSpot: just verify connections exist (lazy pool in hubspot_service)
+            hs_clients = get_hubspot_clients()
+            self.hubspot_service = hs_clients[0][0] if hs_clients else None
+            services = ["Odoo", "LLM", "RAG"]
+            if self.hubspot_service:
+                services.append("HubSpot")
+            logger.info(f"MCP services initialized ({', '.join(services)})")
         except Exception as e:
             logger.error(f"Error initializing services: {str(e)}")
     
@@ -73,7 +78,8 @@ class MCPServer:
         logger.info("Registered odoo_retriever RAG tool")
         
     async def _load_tools(self):
-        """Load tool definitions from mcp.json"""
+        """Load tool definitions from mcp.json and tools registry"""
+        # Load from mcp.json (legacy)
         mcp_file = Path("mcp.json")
         if mcp_file.exists():
             with open(mcp_file) as f:
@@ -81,6 +87,16 @@ class MCPServer:
                 self.tools = {tool["name"]: tool for tool in config.get("tools", [])}
                 self.resources = config.get("resources", [])
                 self.prompts = config.get("prompts", [])
+
+        # Load from tools registry (production)
+        try:
+            from app.core.tools import ALL_TOOL_DEFINITIONS
+            for tool_def in ALL_TOOL_DEFINITIONS:
+                name = tool_def["function"]["name"]
+                self.tools[name] = tool_def
+            logger.info(f"Loaded {len(ALL_TOOL_DEFINITIONS)} tools from registry")
+        except Exception as e:
+            logger.warning(f"Could not load tools from registry: {e}")
     
     def get_available_tools(self) -> List[Dict[str, Any]]:
         """Get list of available tools"""
@@ -151,13 +167,9 @@ class MCPServer:
             return {"success": False, "error": f"Unknown Odoo tool: {tool_name}"}
     
     async def _call_hubspot_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        """Call HubSpot-specific tools"""
-        # TODO: Implement HubSpot tool routing
-        return {
-            "success": True,
-            "tool": tool_name,
-            "result": "HubSpot tool stub"
-        }
+        """Call HubSpot-specific tools via tools registry"""
+        from app.core.tools import dispatch_tool
+        return await dispatch_tool(tool_name, arguments, mcp_server=self)
     
     async def _call_rag_retriever(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """Call RAG retriever tool to get relevant Odoo context"""

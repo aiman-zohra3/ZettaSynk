@@ -26,9 +26,12 @@ export function useDashboardStats(options = {}) {
       ]);
       return { crm, sales, inv, finance, hr };
     },
-    staleTime: 5 * 60_000,
+    staleTime: 60_000,
     gcTime: 30 * 60_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: true,
+    retry: 3,
+    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 10000),
     ...options,
   });
 }
@@ -320,6 +323,319 @@ export function useForecastingDashboard(options = {}) {
     refetchOnWindowFocus: true,
     ...options,
   });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   HUBSPOT CRM
+   ═══════════════════════════════════════════════════════════════════════════ */
+const HUBSPOT = `${BASE}/hubspot`;
+
+export function useHubspotStats(options = {}) {
+  return useQuery({
+    queryKey: ['hubspot-stats'],
+    queryFn: () => fetchJson(`${HUBSPOT}/stats`),
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: true,
+    ...options,
+  });
+}
+
+export function useHubspotContacts(params = {}, options = {}) {
+  const { search = '', offset = 0, limit = 20 } = params;
+  return useQuery({
+    queryKey: ['hubspot-contacts', { search, offset, limit }],
+    queryFn: () => {
+      const qs = new URLSearchParams({ offset, limit });
+      if (search) qs.set('search', search);
+      return fetchJson(`${HUBSPOT}/contacts?${qs}`);
+    },
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: true,
+    ...options,
+  });
+}
+
+export function useHubspotCompanies(params = {}, options = {}) {
+  const { search = '', offset = 0, limit = 20 } = params;
+  return useQuery({
+    queryKey: ['hubspot-companies', { search, offset, limit }],
+    queryFn: () => {
+      const qs = new URLSearchParams({ offset, limit });
+      if (search) qs.set('search', search);
+      return fetchJson(`${HUBSPOT}/companies?${qs}`);
+    },
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: true,
+    ...options,
+  });
+}
+
+export function useHubspotDeals(params = {}, options = {}) {
+  const { search = '', stage_id = '', offset = 0, limit = 20 } = params;
+  return useQuery({
+    queryKey: ['hubspot-deals', { search, stage_id, offset, limit }],
+    queryFn: () => {
+      const qs = new URLSearchParams({ offset, limit });
+      if (search) qs.set('search', search);
+      if (stage_id) qs.set('stage_id', stage_id);
+      return fetchJson(`${HUBSPOT}/deals?${qs}`);
+    },
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: true,
+    ...options,
+  });
+}
+
+export function useHubspotProducts(params = {}, options = {}) {
+  const { search = '', offset = 0, limit = 20 } = params;
+  return useQuery({
+    queryKey: ['hubspot-products', { search, offset, limit }],
+    queryFn: () => {
+      const qs = new URLSearchParams({ offset, limit });
+      if (search) qs.set('search', search);
+      return fetchJson(`${HUBSPOT}/products?${qs}`);
+    },
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: true,
+    ...options,
+  });
+}
+
+export function useHubspotTickets(params = {}, options = {}) {
+  const { search = '', status = '', offset = 0, limit = 20 } = params;
+  return useQuery({
+    queryKey: ['hubspot-tickets', { search, status, offset, limit }],
+    queryFn: () => {
+      const qs = new URLSearchParams({ offset, limit });
+      if (search) qs.set('search', search);
+      if (status) qs.set('status', status);
+      return fetchJson(`${HUBSPOT}/tickets?${qs}`);
+    },
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: true,
+    ...options,
+  });
+}
+
+export function useHubspotOrders(params = {}, options = {}) {
+  const { search = '', stage_id = '', offset = 0, limit = 20 } = params;
+  return useQuery({
+    queryKey: ['hubspot-orders', { search, stage_id, offset, limit }],
+    queryFn: () => {
+      const qs = new URLSearchParams({ offset, limit });
+      if (search) qs.set('search', search);
+      if (stage_id) qs.set('stage_id', stage_id);
+      return fetchJson(`${HUBSPOT}/orders?${qs}`);
+    },
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: true,
+    ...options,
+  });
+}
+
+export function useHubspotDealPipelines(options = {}) {
+  return useQuery({
+    queryKey: ['hubspot-deal-pipelines'],
+    queryFn: () => fetchJson(`${HUBSPOT}/pipelines/deals`),
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    ...options,
+  });
+}
+
+export function useHubspotOrderPipelines(options = {}) {
+  return useQuery({
+    queryKey: ['hubspot-order-pipelines'],
+    queryFn: () => fetchJson(`${HUBSPOT}/pipelines/orders`),
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    ...options,
+  });
+}
+
+export function useHubspotOwners(options = {}) {
+  return useQuery({
+    queryKey: ['hubspot-owners'],
+    queryFn: () => fetchJson(`${HUBSPOT}/owners`),
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    ...options,
+  });
+}
+
+export function useHubspotContactMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['hubspot'] });
+
+  const create = useMutation({
+    mutationFn: (data) => fetch(`${HUBSPOT}/contacts`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, ...data }) => fetch(`${HUBSPOT}/contacts/${id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id) => fetch(`${HUBSPOT}/contacts/${id}`, { method: 'DELETE' }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  return { create, update, remove };
+}
+
+export function useHubspotCompanyMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['hubspot'] });
+
+  const create = useMutation({
+    mutationFn: (data) => fetch(`${HUBSPOT}/companies`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, ...data }) => fetch(`${HUBSPOT}/companies/${id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id) => fetch(`${HUBSPOT}/companies/${id}`, { method: 'DELETE' }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  return { create, update, remove };
+}
+
+export function useHubspotDealMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['hubspot'] });
+
+  const create = useMutation({
+    mutationFn: (data) => fetch(`${HUBSPOT}/deals`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, ...data }) => fetch(`${HUBSPOT}/deals/${id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id) => fetch(`${HUBSPOT}/deals/${id}`, { method: 'DELETE' }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  return { create, update, remove };
+}
+
+export function useHubspotProductMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['hubspot'] });
+
+  const create = useMutation({
+    mutationFn: (data) => fetch(`${HUBSPOT}/products`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, ...data }) => fetch(`${HUBSPOT}/products/${id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id) => fetch(`${HUBSPOT}/products/${id}`, { method: 'DELETE' }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  return { create, update, remove };
+}
+
+export function useHubspotTicketMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['hubspot'] });
+
+  const create = useMutation({
+    mutationFn: (data) => fetch(`${HUBSPOT}/tickets`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, ...data }) => fetch(`${HUBSPOT}/tickets/${id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id) => fetch(`${HUBSPOT}/tickets/${id}`, { method: 'DELETE' }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  return { create, update, remove };
+}
+
+export function useHubspotOrderMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['hubspot'] });
+
+  const create = useMutation({
+    mutationFn: (data) => fetch(`${HUBSPOT}/orders`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, ...data }) => fetch(`${HUBSPOT}/orders/${id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id) => fetch(`${HUBSPOT}/orders/${id}`, { method: 'DELETE' }).then(r => r.json()),
+    onSuccess: () => invalidate(),
+  });
+
+  return { create, update, remove };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

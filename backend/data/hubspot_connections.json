@@ -1,0 +1,12 @@
+[
+  {
+    "id": "272ebd97-8f05-4da3-a243-0ebdfa8f4ece",
+    "name": "Hubspot",
+    "access_token": "[REDACTED_HUBSPOT_TOKEN]",
+    "account_name": null,
+    "portal_id": null,
+    "is_active": true,
+    "created_at": "2026-05-12T21:44:19.434540",
+    "updated_at": "2026-05-12T22:17:18.785477"
+  }
+]
