@@ -24,7 +24,9 @@ import {
   Shield,
   Activity,
   ShoppingCart,
-  Zap
+  Zap,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import Image from 'next/image';
@@ -37,7 +39,6 @@ const API = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
 
 const ALL_NAVIGATION = [
     { name: 'Dashboard', href: '/dashboard', icon: BarChart3, category: 'main', permission: 'dashboard' },
-    { name: 'CRM', href: '/crm', icon: Building2, category: 'main', permission: 'crm' },
     { name: 'Sales', href: '/sales', icon: ShoppingCart, category: 'main', permission: 'sales' },
     { name: 'Inventory', href: '/inventory', icon: Package, category: 'main', permission: 'inventory' },
     { name: 'Workflows', href: '/workflows', icon: Zap, category: 'main', permission: 'workflows' },
@@ -45,7 +46,6 @@ const ALL_NAVIGATION = [
     { name: 'Finance', href: '/finance', icon: DollarSign, category: 'main', permission: 'finance' },
     { name: 'HR', href: '/hr', icon: UserCheck, category: 'main', permission: 'hr' },
     { name: 'Analytics', href: '/analytics', icon: BarChart3, category: 'main', permission: 'analytics' },
-    { name: 'HubSpot', href: '/hubspot', icon: Database, category: 'integrations', permission: 'hubspot' },
 ];
 
 const ALL_ADMIN_NAVIGATION = [
@@ -57,7 +57,9 @@ const ALL_ADMIN_NAVIGATION = [
 
 export function MainLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [hubSpotConnected, setHubSpotConnected] = useState(null); // null = loading, true/false = known
+  const [hubSpotConnected, setHubSpotConnected] = useState(null);
+  const [odooConnected, setOdooConnected] = useState(null);
+  const [crmExpanded, setCrmExpanded] = useState(true);
   const { theme, setTheme } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
@@ -82,13 +84,87 @@ export function MainLayout({ children }) {
     return () => { mounted = false; clearInterval(interval); };
   }, []);
 
-  // Filter navigation
-  const navigation = ALL_NAVIGATION.filter(item => {
-    if (item.name === 'HubSpot') {
-      return can(item.permission) && hubSpotConnected === true;
+  // Check Odoo connection status
+  useEffect(() => {
+    let mounted = true;
+    const checkOdoo = async () => {
+      try {
+        const res = await fetch(`${API}/api/v1/odoo/connections`);
+        const json = await res.json();
+        const connections = json?.data || json?.connections || [];
+        if (mounted) setOdooConnected(connections.some(c => c.is_active));
+      } catch (e) {
+        console.warn('Odoo connection check failed:', e);
+        if (mounted) setOdooConnected(false);
+      }
+    };
+    checkOdoo();
+    const interval = setInterval(checkOdoo, 30000);
+    return () => { mounted = false; clearInterval(interval); };
+  }, []);
+
+  // Auto-expand CRM section if both are connected
+  useEffect(() => {
+    if (hubSpotConnected === true && odooConnected === true) {
+      setCrmExpanded(true);
     }
-    return can(item.permission);
-  });
+  }, [hubSpotConnected, odooConnected]);
+
+  // Build dynamic navigation based on permissions
+  const buildNavigation = () => {
+    const nav = [];
+    const hasOdooPerm = can('crm');
+    const hasHubSpotPerm = can('hubspot');
+    const hasBoth = hasOdooPerm && hasHubSpotPerm;
+
+    // Add non-CRM items
+    for (const item of ALL_NAVIGATION) {
+      if (can(item.permission)) {
+        nav.push(item);
+      }
+    }
+
+    // Insert CRM at the right position (after Dashboard)
+    const dashboardIndex = nav.findIndex(i => i.name === 'Dashboard');
+    const insertIndex = dashboardIndex >= 0 ? dashboardIndex + 1 : 0;
+
+    if (hasBoth) {
+      // Both permissions: show CRM as parent with sub-items
+      nav.splice(insertIndex, 0, {
+        name: 'CRM',
+        icon: Building2,
+        category: 'main',
+        isParent: true,
+        children: [
+          { name: 'Odoo CRM', href: '/crm', icon: Building2, permission: 'crm' },
+          { name: 'HubSpot CRM', href: '/hubspot', icon: Database, permission: 'hubspot' },
+          { name: 'CRM Analytics', href: '/crm-analytics', icon: BarChart3, permission: 'analytics' },
+        ],
+      });
+    } else if (hasOdooPerm) {
+      // Only Odoo permission: show Odoo CRM directly
+      nav.splice(insertIndex, 0, {
+        name: 'Odoo CRM',
+        href: '/crm',
+        icon: Building2,
+        category: 'main',
+        permission: 'crm',
+      });
+    } else if (hasHubSpotPerm) {
+      // Only HubSpot permission: show HubSpot CRM directly
+      nav.splice(insertIndex, 0, {
+        name: 'HubSpot CRM',
+        href: '/hubspot',
+        icon: Database,
+        category: 'main',
+        permission: 'hubspot',
+      });
+    }
+
+    return nav;
+  };
+
+  const navigation = buildNavigation();
   const adminNavigation = ALL_ADMIN_NAVIGATION.filter(item => can(item.permission));
 
   const handleLogout = async () => {
@@ -120,6 +196,85 @@ export function MainLayout({ children }) {
       document.body.style.overflow = '';
     };
   }, [sidebarOpen]);
+
+  // Render a navigation item (handles both regular and parent items)
+  const renderNavItem = (item) => {
+    if (item.isParent) {
+      const Icon = item.icon;
+      const isAnyChildActive = item.children.some(child => 
+        pathname === child.href || pathname.startsWith(child.href + '/')
+      );
+
+      return (
+        <div key={item.name}>
+          <button
+            onClick={() => setCrmExpanded(!crmExpanded)}
+            className={cn(
+              'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
+              isAnyChildActive
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+            )}
+          >
+            <Icon className="mr-3 h-5 w-5" />
+            {item.name}
+            <span className="ml-auto">
+              {crmExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </span>
+          </button>
+          {crmExpanded && (
+            <div className="ml-4 mt-1 space-y-1 border-l border-border pl-3">
+              {item.children.map((child) => {
+                const ChildIcon = child.icon;
+                const isChildActive = pathname === child.href || pathname.startsWith(child.href + '/');
+                return (
+                  <button
+                    key={child.name}
+                    onClick={() => {
+                      router.push(child.href);
+                      setSidebarOpen(false);
+                    }}
+                    className={cn(
+                      'w-full flex items-center px-3 py-1.5 text-sm rounded-md transition-colors',
+                      isChildActive
+                        ? 'bg-primary/20 text-primary font-medium'
+                        : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                    )}
+                  >
+                    <ChildIcon className="mr-2 h-4 w-4" />
+                    {child.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // Regular item
+    const Icon = item.icon;
+    const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+    
+    return (
+      <button
+        key={item.name}
+        onClick={() => {
+          router.push(item.href);
+          setSidebarOpen(false);
+        }}
+        className={cn(
+          'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
+          isActive
+            ? 'bg-primary text-primary-foreground'
+            : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+        )}
+      >
+        <Icon className="mr-3 h-5 w-5" />
+        {item.name}
+      </button>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -199,29 +354,7 @@ export function MainLayout({ children }) {
                 Main
               </h3>
               <div className="space-y-1">
-                {groupedNavigation.main?.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
-                  
-                  return (
-                    <button
-                      key={item.name}
-                      onClick={() => {
-                        router.push(item.href);
-                        setSidebarOpen(false);
-                      }}
-                      className={cn(
-                        'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
-                        isActive
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                      )}
-                    >
-                      <Icon className="mr-3 h-5 w-5" />
-                      {item.name}
-                    </button>
-                  );
-                })}
+                {groupedNavigation.main?.map((item) => renderNavItem(item))}
               </div>
             </div>
 
@@ -232,29 +365,7 @@ export function MainLayout({ children }) {
                   Integrations
                 </h3>
                 <div className="space-y-1">
-                  {groupedNavigation.integrations.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
-                    
-                    return (
-                      <button
-                        key={item.name}
-                        onClick={() => {
-                          router.push(item.href);
-                          setSidebarOpen(false);
-                        }}
-                        className={cn(
-                          'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
-                          isActive
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                        )}
-                      >
-                        <Icon className="mr-3 h-5 w-5" />
-                        {item.name}
-                      </button>
-                    );
-                  })}
+                  {groupedNavigation.integrations.map((item) => renderNavItem(item))}
                 </div>
               </div>
             )}
@@ -266,29 +377,7 @@ export function MainLayout({ children }) {
                   Admin
                 </h3>
                 <div className="space-y-1">
-                  {adminNavigation.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = pathname === item.href;
-                    
-                    return (
-                      <button
-                        key={item.name}
-                        onClick={() => {
-                          router.push(item.href);
-                          setSidebarOpen(false);
-                        }}
-                        className={cn(
-                          'w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors',
-                          isActive
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                        )}
-                      >
-                        <Icon className="mr-3 h-5 w-5" />
-                        {item.name}
-                      </button>
-                    );
-                  })}
+                  {adminNavigation.map((item) => renderNavItem(item))}
                 </div>
               </div>
             )}
