@@ -1,6 +1,7 @@
 """Application Configuration"""
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
 from typing import List
 from functools import lru_cache
 
@@ -20,6 +21,13 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     ENV: str = "development"
     DEBUG: bool = True
+    
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def normalize_debug(cls, v):
+        if isinstance(v, str):
+            return v.lower() not in ("false", "0", "no", "warn", "warning")
+        return bool(v)
     
     # API Configuration
     API_HOST: str = "0.0.0.0"

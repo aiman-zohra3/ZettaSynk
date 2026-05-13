@@ -42,6 +42,37 @@ def list_hubspot_connections():
     return {"success": True, "data": list_connections()}
 
 
+@router.get("/connections/debug")
+def debug_hubspot_connections():
+    """Debug endpoint to diagnose connection issues."""
+    from app.services.hubspot_service import get_hubspot_clients, _pool, _last_refresh
+    from app.services.hubspot_connections import _BASE, _KEY
+    import time
+    
+    clients = get_hubspot_clients()
+    all_conns = list_connections()
+    
+    return {
+        "supabase_configured": bool(_BASE and _KEY),
+        "total_connections": len(all_conns),
+        "active_connections": len([c for c in all_conns if c.get("is_active")]),
+        "pool_size": len(_pool),
+        "clients_available": len(clients),
+        "last_refresh_seconds_ago": round(time.time() - _last_refresh, 1) if _last_refresh > 0 else "never",
+        "connections": [
+            {
+                "id": c.get("id"),
+                "name": c.get("name"),
+                "is_active": c.get("is_active"),
+                "has_token": bool(c.get("access_token")),
+                "portal_id": c.get("portal_id"),
+            }
+            for c in all_conns
+        ],
+        "pool_ids": list(_pool.keys()),
+    }
+
+
 class HubSpotConnectionCreate(BaseModel):
     name: str = "HubSpot Account"
     access_token: str

@@ -18,10 +18,16 @@ try:
     from hubspot.crm.deals import SimplePublicObjectInput as DealInput
     from hubspot.crm.products import SimplePublicObjectInput as ProductInput
     from hubspot.crm.tickets import SimplePublicObjectInput as TicketInput
-    from hubspot.crm.orders import SimplePublicObjectInput as OrderInput
+    try:
+        from hubspot.crm.orders import SimplePublicObjectInput as OrderInput
+        ORDERS_AVAILABLE = True
+    except ImportError:
+        OrderInput = None
+        ORDERS_AVAILABLE = False
     HUBSPOT_AVAILABLE = True
 except ImportError:
     HUBSPOT_AVAILABLE = False
+    ORDERS_AVAILABLE = False
     logger.warning("hubspot package not installed. Run: pip install hubspot-api-client")
 
 
@@ -38,8 +44,14 @@ def _get_pool() -> Dict[str, HubSpot]:
     now = time.time()
     if now - _last_refresh > _REFRESH_INTERVAL:
         try:
-            from app.services.hubspot_connections import get_active_tokens
+            from app.services.hubspot_connections import get_active_tokens, list_connections
             tokens = get_active_tokens()
+            logger.info(f"HubSpot pool refresh: {len(tokens)} active tokens found")
+            if not tokens:
+                all_conns = list_connections()
+                logger.info(f"HubSpot total connections in Supabase: {len(all_conns)}")
+                for c in all_conns:
+                    logger.info(f"  - {c.get('id')}: name={c.get('name')}, is_active={c.get('is_active')}, has_token={bool(c.get('access_token'))}")
             with _pool_lock:
                 active_ids = set(tokens.keys())
                 # Remove stale connections
@@ -51,28 +63,31 @@ def _get_pool() -> Dict[str, HubSpot]:
                     if conn_id not in _pool and HUBSPOT_AVAILABLE:
                         try:
                             _pool[conn_id] = HubSpot(access_token=token)
+                            logger.info(f"HubSpot client created for {conn_id[:8]}...")
                         except Exception as e:
                             logger.warning("Failed to connect HubSpot %s: %s", conn_id, e)
             _last_refresh = now
         except Exception as e:
-            logger.debug("Pool refresh skipped: %s", e)
+            logger.error("Pool refresh failed: %s", e, exc_info=True)
     return dict(_pool)
 
 
 def get_hubspot_clients() -> List[tuple]:
     """Return list of (client, label) for all active HubSpot connections."""
     pool = _get_pool()
+    logger.info(f"get_hubspot_clients: pool size={len(pool)}")
     results = []
     try:
         from app.services.hubspot_connections import list_connections
         rows = list_connections()
+        logger.info(f"get_hubspot_clients: {len(rows)} rows from Supabase")
         id_name = {r["id"]: r.get("name") or r.get("account_name") or f"HubSpot {i+1}"
                    for i, r in enumerate(rows) if r.get("is_active")}
         for conn_id, client in pool.items():
             label = id_name.get(conn_id) or f"HubSpot {conn_id[:8]}"
             results.append((client, label))
     except Exception as e:
-        logger.debug("Could not load HubSpot connections: %s", e)
+        logger.error("Could not load HubSpot connections: %s", e, exc_info=True)
 
     if not results and HUBSPOT_AVAILABLE:
         # Fallback to env-configured single token
@@ -82,9 +97,12 @@ def get_hubspot_clients() -> List[tuple]:
             try:
                 client = HubSpot(access_token=token)
                 results.append((client, "Default"))
+                logger.info("Using fallback env-based HubSpot token")
             except Exception:
                 pass
 
+    if not results:
+        logger.warning("No HubSpot clients available - all API calls will return 503")
     return results
 
 
@@ -540,6 +558,8 @@ def get_order(client: HubSpot, order_id: str) -> Dict[str, Any]:
 
 def create_order(client: HubSpot, props: Dict[str, Any]) -> Dict[str, Any]:
     """Create a HubSpot order."""
+    if not ORDERS_AVAILABLE:
+        return {"success": False, "error": "Orders CRM object not available in this HubSpot SDK version"}
     try:
         inp = OrderInput(properties=props)
         order = client.crm.orders.basic_api.create(simple_public_object_input=inp)
@@ -550,6 +570,8 @@ def create_order(client: HubSpot, props: Dict[str, Any]) -> Dict[str, Any]:
 
 def update_order(client: HubSpot, order_id: str, props: Dict[str, Any]) -> Dict[str, Any]:
     """Update a HubSpot order."""
+    if not ORDERS_AVAILABLE:
+        return {"success": False, "error": "Orders CRM object not available in this HubSpot SDK version"}
     try:
         inp = OrderInput(properties=props)
         order = client.crm.orders.basic_api.update(order_id=order_id, simple_public_object_input=inp)

@@ -35,6 +35,7 @@ def list_connections() -> List[Dict[str, Any]]:
     """List all HubSpot connections from Supabase (cached for 30s)."""
     cached = get_cache("hubspot_connections.list")
     if cached is not None:
+        logger.info(f"list_connections: returning {len(cached)} cached connections")
         return cached
 
     if not _BASE or not _KEY:
@@ -47,14 +48,21 @@ def list_connections() -> List[Dict[str, Any]]:
             headers=_sb_headers(),
             timeout=5,
         )
-        rows = r.json() if r.ok else []
+        if r.ok:
+            rows = r.json()
+            logger.info(f"list_connections: fetched {len(rows)} connections from Supabase")
+            for row in rows:
+                logger.info(f"  - id={row.get('id')}, name={row.get('name')}, is_active={row.get('is_active')}, has_token={bool(row.get('access_token'))}")
+        else:
+            rows = []
+            logger.warning(f"list_connections: Supabase returned {r.status_code}: {r.text[:200]}")
         try:
             set_cache("hubspot_connections.list", rows, ttl=30)
         except Exception:
             pass
         return rows
     except Exception as e:
-        logger.error("list_connections error: %s", e)
+        logger.error("list_connections error: %s", e, exc_info=True)
         return []
 
 
@@ -164,7 +172,9 @@ def toggle_connection(conn_id: str) -> Dict[str, Any]:
 def get_active_tokens() -> Dict[str, str]:
     """Return {conn_id: access_token} for all active connections."""
     conns = list_connections()
-    return {c["id"]: c["access_token"] for c in conns if c.get("is_active") and c.get("access_token")}
+    tokens = {c["id"]: c["access_token"] for c in conns if c.get("is_active") and c.get("access_token")}
+    logger.info(f"get_active_tokens: {len(conns)} total connections, {len(tokens)} active with tokens")
+    return tokens
 
 
 def test_connection(access_token: str) -> Dict[str, Any]:
