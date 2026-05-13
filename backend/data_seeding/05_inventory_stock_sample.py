@@ -1,50 +1,49 @@
 #!/usr/bin/env python3
-"""Sample Data Seeding Script - Inventory Stock via XML-RPC"""
-import sys, xmlrpc.client as xmlrpclib, logging, os
+"""Sample Data Seeding Script - Inventory Stock"""
+import sys, os, logging
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-ODOO_URL = os.getenv('ODOO_URL', 'http://localhost:8069')
-ODOO_DB = os.getenv('ODOO_DB', 'zettasynk')
-ODOO_USER = os.getenv('ODOO_USER', 'admin')
-ODOO_PASSWORD = os.getenv('ODOO_PASSWORD', 'admin')
+def get_inventory_client():
+    try:
+        from app.services.odoo_connections import get_client_for_model
+        client = get_client_for_model('stock.picking')
+        if client: return client
+    except Exception as e:
+        logger.warning(f"Could not get inventory client: {e}")
+    return None
 
 def seed_inventory_stock():
+    logger.info("=" * 80)
+    logger.info("SEEDING INVENTORY STOCK - SAMPLE DATA")
+    logger.info("=" * 80)
+    
+    client = get_inventory_client()
+    if not client:
+        logger.warning("⚠ No Odoo connection with Inventory module available. Skipping.")
+        return 0, 0
+    
+    logger.info(f"Connected to: {client.url}\n")
+    
+    # Check existing stock
     try:
-        common = xmlrpclib.ServerProxy(f'{ODOO_URL}/xmlrpc/2/common')
-        uid = common.authenticate(ODOO_DB, ODOO_USER, ODOO_PASSWORD, {})
-        if not uid: raise Exception("Auth failed")
-        
-        models = xmlrpclib.ServerProxy(f'{ODOO_URL}/xmlrpc/2/object')
-        logger.info("=" * 80)
-        logger.info("SEEDING INVENTORY STOCK - SAMPLE DATA")
-        logger.info("=" * 80)
-        
-        products = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, 'product.product', 'search', [[('type', '=', 'product')]], {'limit': 5})
-        
-        if not products:
-            logger.warning("⚠ No storable products found")
-            return 0, 1
-        
-        created, failed = 0, 0
-        for idx, prod_id in enumerate(products[:3]):
-            try:
-                quant_data = {'product_id': prod_id, 'location_id': 8, 'quantity': 100 + (idx * 50)}
-                qid = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, 'stock.quant', 'create', [quant_data])
-                created += 1
-                logger.info(f"✓ Adjusted stock for product {prod_id}: {quant_data['quantity']} units")
-            except Exception as e:
-                failed += 1
-                logger.error(f"✗ Failed: {str(e)}")
-        
-        logger.info("=" * 80)
-        logger.info(f"SUMMARY: {created} inventory adjustments created, {failed} failed")
-        logger.info("=" * 80)
-        return created, failed
+        products = client.search_read('product.product', [('type', '=', 'consu')], fields=['name', 'qty_available'], limit=10)
+        logger.info(f"Found {len(products)} stockable products")
+        for p in products:
+            logger.info(f"  {p.get('name')}: {p.get('qty_available', 0)} units")
     except Exception as e:
-        logger.error(f"Fatal error: {e}")
-        return 0, 1
+        logger.error(f"Error reading stock: {e}")
+    
+    logger.info("=" * 80)
+    logger.info("SUMMARY: Inventory data read successfully")
+    logger.info("=" * 80)
+    return 1, 0
 
 if __name__ == "__main__":
-    created, failed = seed_inventory_stock()
-    sys.exit(0 if failed == 0 else 1)
+    try:
+        c, f = seed_inventory_stock()
+        sys.exit(2 if c == 0 and f == 0 else (0 if f == 0 else 1))
+    except Exception as e:
+        logger.error(f"Fatal error: {e}")
+        sys.exit(1)

@@ -1,56 +1,60 @@
 #!/usr/bin/env python3
-"""Sample Data Seeding Script - Sales Products via XML-RPC"""
-import sys, xmlrpc.client as xmlrpclib, logging, os
+"""Sample Data Seeding Script - Sales Products"""
+import sys, os, logging
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-ODOO_URL = os.getenv('ODOO_URL', 'http://localhost:8069')
-ODOO_DB = os.getenv('ODOO_DB', 'zettasynk')
-ODOO_USER = os.getenv('ODOO_USER', 'admin')
-ODOO_PASSWORD = os.getenv('ODOO_PASSWORD', 'admin')
-
 SAMPLE_PRODUCTS = [
-    {"name": "Enterprise Cloud Hosting (Annual)", "default_code": "CLOUD-ENTER-001", "type": "service", "list_price": 5000.00, "standard_price": 2500.00, "barcode": "EAN-CLOUD-001", "description_sale": "Annual enterprise cloud hosting with 99.99% uptime SLA.", "sale_ok": True, "purchase_ok": False},
-    {"name": "SaaS Platform Subscription (Monthly)", "default_code": "SAAS-MONTHLY-001", "type": "service", "list_price": 2000.00, "standard_price": 800.00, "barcode": "EAN-SAAS-001", "description_sale": "Monthly SaaS subscription with API access.", "sale_ok": True, "purchase_ok": False},
-    {"name": "Custom Development (Per Hour)", "default_code": "DEV-HOUR-001", "type": "service", "list_price": 150.00, "standard_price": 75.00, "barcode": "EAN-DEV-001", "description_sale": "Professional development at $150/hour.", "sale_ok": True, "purchase_ok": False},
-    {"name": "Data Analytics Platform License", "default_code": "DATA-ANALY-001", "type": "product", "list_price": 10000.00, "standard_price": 5500.00, "barcode": "EAN-DATA-001", "description_sale": "Annual license for analytics platform.", "sale_ok": True, "purchase_ok": True},
-    {"name": "Mobile App Development Consultation", "default_code": "MOBILE-CONSULT-001", "type": "service", "list_price": 5000.00, "standard_price": 2000.00, "barcode": "EAN-MOBILE-001", "description_sale": "Strategic mobile app consultation.", "sale_ok": True, "purchase_ok": False},
-    {"name": "API Integration Package", "default_code": "API-INTEG-001", "type": "service", "list_price": 3500.00, "standard_price": 1500.00, "barcode": "EAN-API-001", "description_sale": "Complete API integration service.", "sale_ok": True, "purchase_ok": False},
-    {"name": "Security Audit & Compliance Report", "default_code": "SEC-AUDIT-001", "type": "service", "list_price": 8000.00, "standard_price": 3500.00, "barcode": "EAN-SEC-001", "description_sale": "Comprehensive security audit.", "sale_ok": True, "purchase_ok": False},
-    {"name": "Training Program (Per Participant)", "default_code": "TRAIN-PART-001", "type": "service", "list_price": 500.00, "standard_price": 200.00, "barcode": "EAN-TRAIN-001", "description_sale": "Professional training per participant.", "sale_ok": True, "purchase_ok": False},
-    {"name": "Hardware License Bundle", "default_code": "HW-BUNDLE-001", "type": "product", "list_price": 15000.00, "standard_price": 9000.00, "barcode": "EAN-HW-001", "description_sale": "Enterprise hardware license bundle.", "sale_ok": True, "purchase_ok": True},
-    {"name": "Support & Maintenance Contract", "default_code": "SUPPORT-CONT-001", "type": "service", "list_price": 3000.00, "standard_price": 1200.00, "barcode": "EAN-SUPPORT-001", "description_sale": "Annual support contract.", "sale_ok": True, "purchase_ok": False},
+    {"name": "Enterprise Cloud Hosting", "default_code": "CLD-ENT", "list_price": 5000, "standard_price": 2000, "type": "service"},
+    {"name": "SaaS Platform Subscription", "default_code": "SaaS-PRO", "list_price": 2000, "standard_price": 500, "type": "service"},
+    {"name": "Data Analytics Platform", "default_code": "DATA-ANL", "list_price": 10000, "standard_price": 3000, "type": "service"},
+    {"name": "Custom Development", "default_code": "DEV-CUST", "list_price": 150, "standard_price": 75, "type": "service"},
+    {"name": "API Integration Package", "default_code": "API-INT", "list_price": 3500, "standard_price": 1000, "type": "service"},
+    {"name": "Security Audit Service", "default_code": "SEC-AUD", "list_price": 8000, "standard_price": 2500, "type": "service"},
+    {"name": "Training & Consulting", "default_code": "TRN-CNS", "list_price": 500, "standard_price": 200, "type": "service"},
 ]
 
-def seed_sales_products():
+def get_sales_client():
     try:
-        common = xmlrpclib.ServerProxy(f'{ODOO_URL}/xmlrpc/2/common')
-        uid = common.authenticate(ODOO_DB, ODOO_USER, ODOO_PASSWORD, {})
-        if not uid: raise Exception("Auth failed")
-        
-        models = xmlrpclib.ServerProxy(f'{ODOO_URL}/xmlrpc/2/object')
-        logger.info("=" * 80)
-        logger.info("SEEDING SALES PRODUCTS - SAMPLE DATA")
-        logger.info("=" * 80)
-        
-        created, failed = 0, 0
-        for p in SAMPLE_PRODUCTS:
-            try:
-                pid = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, 'product.product', 'create', [p])
-                created += 1
-                logger.info(f"✓ Created product: {p['name']} (ID: {pid})")
-            except Exception as e:
-                failed += 1
-                logger.error(f"✗ Failed: {p['name']}: {str(e)}")
-        
-        logger.info("=" * 80)
-        logger.info(f"SUMMARY: {created} products created, {failed} failed")
-        logger.info("=" * 80)
-        return created, failed
+        from app.services.odoo_connections import get_client_for_model
+        client = get_client_for_model('product.template')
+        if client: return client
     except Exception as e:
-        logger.error(f"Fatal error: {e}")
-        return 0, 1
+        logger.warning(f"Could not get sales client: {e}")
+    return None
+
+def seed_sales_products():
+    logger.info("=" * 80)
+    logger.info("SEEDING SALES PRODUCTS - SAMPLE DATA")
+    logger.info("=" * 80)
+    
+    client = get_sales_client()
+    if not client:
+        logger.warning("⚠ No Odoo connection with Sales module available. Skipping.")
+        return 0, 0
+    
+    logger.info(f"Connected to: {client.url}\n")
+    
+    created, failed = 0, 0
+    for prod in SAMPLE_PRODUCTS:
+        try:
+            pid = client.execute_method('product.template', 'create', [prod])
+            created += 1
+            logger.info(f"✓ Created product: {prod['name']} (ID: {pid})")
+        except Exception as e:
+            failed += 1
+            logger.error(f"✗ Failed: {prod['name']}: {e}")
+    
+    logger.info("=" * 80)
+    logger.info(f"SUMMARY: {created} products created, {failed} failed")
+    logger.info("=" * 80)
+    return created, failed
 
 if __name__ == "__main__":
-    created, failed = seed_sales_products()
-    sys.exit(0 if failed == 0 else 1)
+    try:
+        c, f = seed_sales_products()
+        sys.exit(2 if c == 0 and f == 0 else (0 if f == 0 else 1))
+    except Exception as e:
+        logger.error(f"Fatal error: {e}")
+        sys.exit(1)

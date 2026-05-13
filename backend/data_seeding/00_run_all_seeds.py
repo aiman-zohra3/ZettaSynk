@@ -46,6 +46,9 @@ def run_seeding_scripts():
     
     results = []
     
+    # Use python3 explicitly to ensure requests module is available
+    python_cmd = sys.executable if 'requests' in subprocess.run([sys.executable, '-c', 'import requests'], capture_output=True).stdout.decode() else 'python3'
+    
     for idx, (script_name, display_name) in enumerate(SEEDING_SCRIPTS, 1):
         script_path = os.path.join(script_dir, script_name)
         
@@ -60,32 +63,41 @@ def run_seeding_scripts():
             continue
         
         try:
-            # Run the script
+            # Run the script with python3 to ensure all modules are available
             result = subprocess.run(
-                [sys.executable, script_path],
+                ['python3', script_path],
                 cwd=script_dir,
                 capture_output=True,
                 text=True,
-                timeout=60
+                timeout=120,
+                env={**os.environ, 'PYTHONPATH': os.path.join(script_dir, '..')}
             )
             
             # Print output
             if result.stdout:
-                logger.info(result.stdout)
+                for line in result.stdout.strip().split('\n'):
+                    if line.strip():
+                        logger.info(line)
             if result.stderr:
-                logger.warning(result.stderr)
+                for line in result.stderr.strip().split('\n'):
+                    if line.strip():
+                        logger.warning(line)
             
             if result.returncode == 0:
                 logger.info(f"✓ {display_name} - Completed successfully")
                 successful_scripts += 1
                 results.append((display_name, "SUCCESS", ""))
+            elif result.returncode == 2:
+                logger.info(f"⊘ {display_name} - Skipped (no connection available)")
+                skipped_scripts += 1
+                results.append((display_name, "SKIPPED", "No connection configured"))
             else:
                 logger.error(f"✗ {display_name} - Failed with exit code {result.returncode}")
                 failed_scripts += 1
                 results.append((display_name, "FAILED", f"Exit code: {result.returncode}"))
         
         except subprocess.TimeoutExpired:
-            logger.error(f"✗ {display_name} - Timeout (exceeded 60 seconds)")
+            logger.error(f"✗ {display_name} - Timeout (exceeded 120 seconds)")
             failed_scripts += 1
             results.append((display_name, "TIMEOUT", "Execution timeout"))
         
@@ -110,7 +122,7 @@ def run_seeding_scripts():
     logger.info("─" * 100)
     
     for script_name, status, details in results:
-        status_symbol = "✓" if status == "SUCCESS" else "✗" if status in ["FAILED", "ERROR", "NOT FOUND"] else "⊘"
+        status_symbol = "✓" if status == "SUCCESS" else "⊘" if status == "SKIPPED" else "✗"
         logger.info(f"{status_symbol} {script_name:40} | Status: {status:10} | {details}")
     
     logger.info("=" * 100)

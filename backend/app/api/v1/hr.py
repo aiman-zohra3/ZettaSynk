@@ -15,13 +15,13 @@ logger = logging.getLogger(__name__)
 EMPLOYEE_FIELDS = [
     'name', 'job_title', 'job_id', 'department_id', 'parent_id', 'coach_id',
     'work_email', 'work_phone', 'mobile_phone', 'work_location_id',
-    'employee_type', 'marital', 'birthday', 'sex', 'country_id',
-    'study_field', 'study_school', 'certificate',
+    'marital', 'birthday', 'sex', 'country_id',
+    'study_field', 'certificate',
     'identification_id', 'passport_id',
     'emergency_contact', 'emergency_phone',
     'category_ids', 'active',
     'company_id', 'resource_calendar_id',
-    'contract_type_id', 'departure_date', 'departure_reason_id',
+    'departure_date', 'departure_reason_id',
     'child_count', 'child_all_count',
     'image_128',
 ]
@@ -34,7 +34,7 @@ DEPARTMENT_FIELDS = [
 JOB_FIELDS = [
     'name', 'department_id', 'no_of_recruitment', 'expected_employees',
     'no_of_employee', 'description', 'requirements',
-    'contract_type_id', 'company_id',
+    'company_id',
 ]
 
 SKILL_TYPE_FIELDS = [
@@ -340,20 +340,28 @@ def get_departments(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """List departments"""
+    """List departments — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
         domain = []
         if search:
             domain.append(('name', 'ilike', search))
 
-        depts = client.search_read(
-            'hr.department', domain,
-            fields=DEPARTMENT_FIELDS, limit=limit, offset=offset,
-            order='name ASC'
-        )
-        total = client.search_count('hr.department', domain)
-        return {"departments": depts, "total": total, "returned": len(depts)}
+        all_depts = []
+        total = 0
+        for client in all_clients:
+            try:
+                depts = client.search_read(
+                    'hr.department', domain,
+                    fields=DEPARTMENT_FIELDS, limit=limit, offset=offset,
+                    order='name ASC'
+                )
+                count = client.search_count('hr.department', domain)
+                all_depts.extend(depts)
+                total += count
+            except Exception as e:
+                logger.warning("Departments fetch skipping client: %s", e)
+        return {"departments": all_depts, "total": total, "returned": len(all_depts)}
     except HTTPException:
         raise
     except Exception as e:
@@ -424,22 +432,30 @@ def get_jobs(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """List job positions"""
+    """List job positions — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
         domain = []
         if search:
             domain.append(('name', 'ilike', search))
         if department_id:
             domain.append(('department_id', '=', department_id))
 
-        jobs = client.search_read(
-            'hr.job', domain,
-            fields=JOB_FIELDS, limit=limit, offset=offset,
-            order='name ASC'
-        )
-        total = client.search_count('hr.job', domain)
-        return {"jobs": jobs, "total": total, "returned": len(jobs)}
+        all_jobs = []
+        total = 0
+        for client in all_clients:
+            try:
+                jobs = client.search_read(
+                    'hr.job', domain,
+                    fields=JOB_FIELDS, limit=limit, offset=offset,
+                    order='name ASC'
+                )
+                count = client.search_count('hr.job', domain)
+                all_jobs.extend(jobs)
+                total += count
+            except Exception as e:
+                logger.warning("Jobs fetch skipping client: %s", e)
+        return {"jobs": all_jobs, "total": total, "returned": len(all_jobs)}
     except HTTPException:
         raise
     except Exception as e:
@@ -505,34 +521,41 @@ def archive_job(job_id: int):
 
 @router.get("/skills")
 def get_skills():
-    """Get all skill types with their skills and levels"""
+    """Get all skill types with their skills and levels — aggregated across all connections."""
     try:
-        client = _get_client()
-        skill_types = client.search_read(
-            'hr.skill.type', [],
-            fields=SKILL_TYPE_FIELDS, order='name ASC'
-        )
+        all_clients = _get_all_clients()
+        all_skill_types = []
+        seen_ids = set()
 
-        result = []
-        for st in skill_types:
-            # Get skills under this type
-            skills = client.search_read(
-                'hr.skill', [('skill_type_id', '=', st['id'])],
-                fields=SKILL_FIELDS, order='sequence ASC, name ASC'
-            )
-            # Get levels under this type
-            levels = client.search_read(
-                'hr.skill.level', [('skill_type_id', '=', st['id'])],
-                fields=SKILL_LEVEL_FIELDS, order='level_progress ASC'
-            )
-            result.append({
-                'id': st['id'],
-                'name': st['name'],
-                'skills': skills,
-                'levels': levels,
-            })
+        for client in all_clients:
+            try:
+                skill_types = client.search_read(
+                    'hr.skill.type', [],
+                    fields=SKILL_TYPE_FIELDS, order='name ASC'
+                )
+                for st in skill_types:
+                    if st['id'] not in seen_ids:
+                        seen_ids.add(st['id'])
+                        # Get skills under this type
+                        skills = client.search_read(
+                            'hr.skill', [('skill_type_id', '=', st['id'])],
+                            fields=SKILL_FIELDS, order='sequence ASC, name ASC'
+                        )
+                        # Get levels under this type
+                        levels = client.search_read(
+                            'hr.skill.level', [('skill_type_id', '=', st['id'])],
+                            fields=SKILL_LEVEL_FIELDS, order='level_progress ASC'
+                        )
+                        all_skill_types.append({
+                            'id': st['id'],
+                            'name': st['name'],
+                            'skills': skills,
+                            'levels': levels,
+                        })
+            except Exception as e:
+                logger.warning("Skills fetch skipping client: %s", e)
 
-        return {"skill_types": result}
+        return {"skill_types": all_skill_types}
     except HTTPException:
         raise
     except Exception as e:
@@ -542,19 +565,24 @@ def get_skills():
 
 @router.get("/employee-skills")
 def get_employee_skills(employee_id: Optional[int] = Query(None)):
-    """Get employee skills, optionally filtered by employee"""
+    """Get employee skills, optionally filtered by employee — aggregated across all connections."""
     try:
-        client = _get_client()
-        domain = []
-        if employee_id:
-            domain.append(('employee_id', '=', employee_id))
-
-        skills = client.search_read(
-            'hr.employee.skill', domain,
-            fields=EMPLOYEE_SKILL_FIELDS,
-            order='skill_type_id ASC'
-        )
-        return {"employee_skills": skills, "total": len(skills)}
+        all_clients = _get_all_clients()
+        all_skills = []
+        for client in all_clients:
+            try:
+                domain = []
+                if employee_id:
+                    domain.append(('employee_id', '=', employee_id))
+                skills = client.search_read(
+                    'hr.employee.skill', domain,
+                    fields=EMPLOYEE_SKILL_FIELDS,
+                    order='skill_type_id ASC'
+                )
+                all_skills.extend(skills)
+            except Exception as e:
+                logger.warning("Employee skills fetch skipping client: %s", e)
+        return {"employee_skills": all_skills, "total": len(all_skills)}
     except HTTPException:
         raise
     except Exception as e:
@@ -703,38 +731,60 @@ def get_hr_stats():
 
 @router.get("/lookups")
 def get_lookups():
-    """Get dropdown data: departments, jobs, work locations, skill types, countries"""
+    """Get dropdown data: departments, jobs, work locations, skill types, countries — aggregated across all connections."""
     try:
-        client = _get_client()
+        all_clients = _get_all_clients()
+        all_departments = []
+        all_jobs = []
+        all_work_locations = []
+        all_contract_types = []
+        all_managers = []
+        seen_depts = set()
+        seen_jobs = set()
+        seen_locations = set()
+        seen_contract = set()
+        seen_managers = set()
 
-        departments = client.search_read(
-            'hr.department', [],
-            fields=['name'], order='name ASC'
-        )
-        jobs = client.search_read(
-            'hr.job', [],
-            fields=['name', 'department_id'], order='name ASC'
-        )
-        work_locations = client.search_read(
-            'hr.work.location', [],
-            fields=['name', 'location_type'], order='name ASC'
-        )
-        contract_types = client.search_read(
-            'hr.contract.type', [],
-            fields=['name'], order='name ASC'
-        )
-        # Get manager candidates (all employees)
-        managers = client.search_read(
-            'hr.employee', [('active', '=', True)],
-            fields=['name', 'job_title'], order='name ASC'
-        )
+        for client in all_clients:
+            try:
+                depts = client.search_read('hr.department', [], fields=['name'], order='name ASC')
+                for d in depts:
+                    if d['id'] not in seen_depts:
+                        seen_depts.add(d['id'])
+                        all_departments.append(d)
+
+                jobs = client.search_read('hr.job', [], fields=['name', 'department_id'], order='name ASC')
+                for j in jobs:
+                    if j['id'] not in seen_jobs:
+                        seen_jobs.add(j['id'])
+                        all_jobs.append(j)
+
+                locations = client.search_read('hr.work.location', [], fields=['name', 'location_type'], order='name ASC')
+                for loc in locations:
+                    if loc['id'] not in seen_locations:
+                        seen_locations.add(loc['id'])
+                        all_work_locations.append(loc)
+
+                contracts = client.search_read('hr.contract.type', [], fields=['name'], order='name ASC')
+                for c in contracts:
+                    if c['id'] not in seen_contract:
+                        seen_contract.add(c['id'])
+                        all_contract_types.append(c)
+
+                managers = client.search_read('hr.employee', [('active', '=', True)], fields=['name', 'job_title'], order='name ASC')
+                for m in managers:
+                    if m['id'] not in seen_managers:
+                        seen_managers.add(m['id'])
+                        all_managers.append(m)
+            except Exception as e:
+                logger.warning("Lookups fetch skipping client: %s", e)
 
         return {
-            "departments": departments,
-            "jobs": jobs,
-            "work_locations": work_locations,
-            "contract_types": contract_types,
-            "managers": managers,
+            "departments": all_departments,
+            "jobs": all_jobs,
+            "work_locations": all_work_locations,
+            "contract_types": all_contract_types,
+            "managers": all_managers,
         }
     except HTTPException:
         raise

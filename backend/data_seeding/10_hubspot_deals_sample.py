@@ -1,39 +1,47 @@
 #!/usr/bin/env python3
 """Sample Data Seeding Script - HubSpot Deals"""
-import sys, logging, os, requests
+import sys, os, logging
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-HUBSPOT_API_KEY = os.getenv('HUBSPOT_API_KEY', '')
-HUBSPOT_API_URL = 'https://api.hubapi.com/crm/v3/objects/deals'
+SAMPLE_DEALS = [
+    {"dealname": "Enterprise Cloud Solution", "amount": "50000", "dealstage": "appointmentscheduled", "closedate": "2026-06-30"},
+    {"dealname": "SaaS Platform Integration", "amount": "75000", "dealstage": "presentationscheduled", "closedate": "2026-07-15"},
+    {"dealname": "Digital Transformation Project", "amount": "100000", "dealstage": "qualifiedtobuy", "closedate": "2026-08-01"},
+    {"dealname": "Data Analytics Implementation", "amount": "45000", "dealstage": "appointmentscheduled", "closedate": "2026-06-15"},
+    {"dealname": "E-Commerce Migration", "amount": "35000", "dealstage": "contractsent", "closedate": "2026-05-30"},
+]
 
 def seed_hubspot_deals():
-    if not HUBSPOT_API_KEY:
-        logger.warning("⚠ HUBSPOT_API_KEY not set. Skipping HubSpot seeding.")
-        return 0, 1
-    
     logger.info("=" * 80)
     logger.info("SEEDING HUBSPOT DEALS - SAMPLE DATA")
     logger.info("=" * 80)
     
-    headers = {'Authorization': f'Bearer {HUBSPOT_API_KEY}', 'Content-Type': 'application/json'}
-    deals = [
-        {'dealname': 'Enterprise Cloud Solution', 'dealstage': 'negotiation', 'amount': '50000'},
-        {'dealname': 'SaaS Platform Integration', 'dealstage': 'proposal', 'amount': '75000'},
-        {'dealname': 'Digital Transformation Project', 'dealstage': 'closedwon', 'amount': '100000'},
-    ]
+    try:
+        from app.services.hubspot_service import get_hubspot_clients, create_deal
+    except ImportError:
+        logger.warning("⚠ HubSpot service not available. Skipping.")
+        return 0, 0
+    
+    clients = get_hubspot_clients()
+    if not clients:
+        logger.warning("⚠ No HubSpot connections available. Skipping.")
+        return 0, 0
+    
+    client, label = clients[0]
+    logger.info(f"Connected to HubSpot: {label}\n")
     
     created, failed = 0, 0
-    for deal in deals:
+    for deal in SAMPLE_DEALS:
         try:
-            data = {'properties': deal}
-            response = requests.post(HUBSPOT_API_URL, json=data, headers=headers, timeout=10)
-            if response.status_code in [200, 201]:
+            result = create_deal(client, deal)
+            if result.get("success"):
                 created += 1
-                logger.info(f"✓ Created HubSpot deal: {deal['dealname']} (${deal['amount']})")
+                logger.info(f"✓ Created deal: {deal['dealname']} (${deal['amount']})")
             else:
                 failed += 1
-                logger.error(f"✗ Failed: {response.status_code}")
+                logger.error(f"✗ Failed: {result.get('error', 'Unknown error')}")
         except Exception as e:
             failed += 1
             logger.error(f"✗ Failed: {str(e)}")
@@ -44,5 +52,9 @@ def seed_hubspot_deals():
     return created, failed
 
 if __name__ == "__main__":
-    created, failed = seed_hubspot_deals()
-    sys.exit(0 if failed == 0 else 1)
+    try:
+        c, f = seed_hubspot_deals()
+        sys.exit(2 if c == 0 and f == 0 else (0 if f == 0 else 1))
+    except Exception as e:
+        logger.error(f"Fatal error: {e}")
+        sys.exit(1)

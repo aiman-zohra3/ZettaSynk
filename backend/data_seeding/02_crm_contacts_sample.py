@@ -1,81 +1,75 @@
 #!/usr/bin/env python3
 """
 Sample Data Seeding Script - CRM Contacts
-Insert sample contacts into Odoo CRM using XML-RPC
+Insert sample contacts into Odoo using the backend's connection pool
 """
 import sys
-import xmlrpc.client as xmlrpclib
-import logging
 import os
+import logging
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Odoo Configuration
-ODOO_URL = os.getenv('ODOO_URL', 'http://localhost:8069')
-ODOO_DB = os.getenv('ODOO_DB', 'zettasynk')
-ODOO_USER = os.getenv('ODOO_USER', 'admin')
-ODOO_PASSWORD = os.getenv('ODOO_PASSWORD', 'admin')
-
-# Sample contacts/partners data
 SAMPLE_CONTACTS = [
-    {"name": "TechCorp Industries", "email": "contact@techcorp.com", "phone": "+1-555-0101", "website": "https://www.techcorp.com", "city": "San Francisco", "is_company": True},
-    {"name": "Digital Innovations LLC", "email": "info@digitalinnovations.com", "phone": "+1-555-0102", "website": "https://www.digitalinnovations.com", "city": "Austin", "is_company": True},
-    {"name": "StartUp Ventures Inc", "email": "contact@startupventures.io", "phone": "+1-555-0103", "website": "https://www.startupventures.io", "city": "New York", "is_company": True},
-    {"name": "Financial Solutions Group", "email": "contact@finsolutions.com", "phone": "+1-555-0104", "website": "https://www.finsolutions.com", "city": "Chicago", "is_company": True},
-    {"name": "Retail Solutions Co", "email": "support@retailsolutions.com", "phone": "+1-555-0105", "website": "https://www.retailsolutions.com", "city": "Denver", "is_company": True},
-    {"name": "John Smith", "email": "john.smith@techcorp.com", "phone": "+1-555-0201", "function": "CTO", "city": "San Francisco", "is_company": False},
-    {"name": "Sarah Johnson", "email": "sarah.j@digitalinnovations.com", "phone": "+1-555-0202", "function": "Product Manager", "city": "Austin", "is_company": False},
-    {"name": "Michael Chen", "email": "michael@startupventures.io", "phone": "+1-555-0203", "function": "Founder", "city": "New York", "is_company": False},
-    {"name": "Emma Wilson", "email": "emma.wilson@finsolutions.com", "phone": "+1-555-0204", "function": "Data Director", "city": "Chicago", "is_company": False},
-    {"name": "David Rodriguez", "email": "david.r@retailsolutions.com", "phone": "+1-555-0205", "function": "IT Manager", "city": "Denver", "is_company": False},
+    {"name": "John Smith", "email": "john.smith@techcorp.com", "phone": "+1-555-0101", "function": "CTO"},
+    {"name": "Sarah Johnson", "email": "sarah.j@digitalinnovations.com", "phone": "+1-555-0102", "function": "Product Manager"},
+    {"name": "Michael Chen", "email": "michael@startupventures.io", "phone": "+1-555-0103", "function": "Founder"},
+    {"name": "Emma Wilson", "email": "emma.wilson@finsolutions.com", "phone": "+1-555-0104", "function": "Data Director"},
+    {"name": "David Rodriguez", "email": "david.r@retailsolutions.com", "phone": "+1-555-0105", "function": "IT Manager"},
+    {"name": "Lisa Anderson", "email": "lisa@integrationpartners.com", "phone": "+1-555-0106", "function": "Technical Lead"},
+    {"name": "Robert Martinez", "email": "robert@corplearning.com", "phone": "+1-555-0107", "function": "HR Director"},
+    {"name": "Jennifer Lee", "email": "jen.lee@healthcareinnovations.com", "phone": "+1-555-0108", "function": "Compliance Officer"},
 ]
 
-def get_odoo_uid():
-    """Authenticate with Odoo"""
+def get_crm_client():
+    """Get an Odoo client that has CRM module"""
     try:
-        common = xmlrpclib.ServerProxy(f'{ODOO_URL}/xmlrpc/2/common')
-        uid = common.authenticate(ODOO_DB, ODOO_USER, ODOO_PASSWORD, {})
-        if uid:
-            return uid
-        raise Exception("Authentication failed")
+        from app.services.odoo_connections import get_client_for_model
+        client = get_client_for_model('crm.lead')
+        if client:
+            return client
     except Exception as e:
-        logger.error(f"Failed to authenticate: {e}")
-        raise
+        logger.warning(f"Could not get CRM client: {e}")
+    return None
 
 def seed_crm_contacts():
-    """Insert sample contacts"""
+    """Insert sample contacts into Odoo"""
     logger.info("=" * 80)
     logger.info("SEEDING CRM CONTACTS - SAMPLE DATA")
     logger.info("=" * 80)
     
-    try:
-        uid = get_odoo_uid()
-        models = xmlrpclib.ServerProxy(f'{ODOO_URL}/xmlrpc/2/object')
-        created_count = 0
-        failed_count = 0
-        
-        for contact_data in SAMPLE_CONTACTS:
-            try:
-                contact_id = models.execute_kw(ODOO_DB, uid, ODOO_PASSWORD, 'res.partner', 'create', [contact_data])
-                contact_type = "Company" if contact_data.get('is_company') else "Individual"
-                created_count += 1
-                logger.info(f"✓ Created {contact_type}: {contact_data['name']} (ID: {contact_id})")
-            except Exception as e:
-                failed_count += 1
-                logger.error(f"✗ Failed to create contact '{contact_data['name']}': {str(e)}")
-        
-        logger.info("=" * 80)
-        logger.info(f"SUMMARY: {created_count} contacts created, {failed_count} failed")
-        logger.info("=" * 80)
-        return created_count, failed_count
-    except Exception as e:
-        logger.error(f"Fatal error: {e}")
-        return 0, 1
+    client = get_crm_client()
+    if not client:
+        logger.warning("⚠ No Odoo connection with CRM module available. Skipping.")
+        return 0, 0
+    
+    logger.info(f"Connected to: {client.url}\n")
+    
+    created_count = 0
+    failed_count = 0
+    
+    for contact_data in SAMPLE_CONTACTS:
+        try:
+            contact_id = client.execute_method('res.partner', 'create', [contact_data])
+            created_count += 1
+            logger.info(f"✓ Created contact: {contact_data['name']} (ID: {contact_id})")
+        except Exception as e:
+            failed_count += 1
+            logger.error(f"✗ Failed to create contact '{contact_data['name']}': {str(e)}")
+    
+    logger.info("=" * 80)
+    logger.info(f"SUMMARY: {created_count} contacts created, {failed_count} failed")
+    logger.info("=" * 80)
+    
+    return created_count, failed_count
 
 if __name__ == "__main__":
     try:
         created, failed = seed_crm_contacts()
+        if created == 0 and failed == 0:
+            sys.exit(2)
         sys.exit(0 if failed == 0 else 1)
     except Exception as e:
         logger.error(f"Fatal error: {e}")
